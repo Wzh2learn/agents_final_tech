@@ -16,6 +16,8 @@ original_train="$study/training/run"
 train="$original_train"
 plan_arm=
 preference_arm=
+fixed_arm=
+fixed_manifest=
 case ${1:-} in
     --hard-adapter)
         shift
@@ -35,6 +37,16 @@ case ${1:-} in
         fi
         shift 2
         train="$study/training/semantic_joint_preference_run_v1/$preference_arm/run"
+        ;;
+    --fixed-update-adapter)
+        fixed_arm=${2:-}
+        fixed_manifest=${3:-}
+        if [[ $# != 3 || ( $fixed_arm != new && $fixed_arm != replay ) || ! $fixed_manifest =~ ^[0-9a-f]{64}$ ]]; then
+            echo '--fixed-update-adapter requires new or replay and the frozen manifest SHA256 only.' >&2
+            exit 2
+        fi
+        train="$study/training/scale_4000_v1/fixed_update_extension_v1/$fixed_arm/run"
+        set -- --n 4 --workers 4 --max-tokens 80 --temperature 0.6 --single-temperature 0.0 --seed 20261127
         ;;
 esac
 restore_status="$train/restore_teacher/status"
@@ -157,7 +169,7 @@ for ((attempt=0; attempt<15; attempt++)); do
 done
 grep -Fxq 0 "$study/training/supervisor/exit"
 grep -Fxq ready "$restore_status"
-adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$preference_arm" <<'PY'
+adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$preference_arm" "$fixed_arm" "$fixed_manifest" "$panel" <<'PY'
 from pathlib import Path
 import json
 import sys
@@ -165,7 +177,7 @@ from benchmark_actions import digest_file
 from compact_consensus import OPERAND_PLAN_INSTRUCTION
 
 original, train, model = map(Path, sys.argv[1:4])
-plan_arm, preference_arm = sys.argv[4:6]
+plan_arm, preference_arm, fixed_arm, fixed_manifest, panel = sys.argv[4:]
 
 
 def adapter_from_receipt(directory, status, examples):
@@ -210,6 +222,35 @@ if train != original:
                        for receipt in (continuation, result))):
             raise ValueError('Joint preference arm, prompt format or matched training plan differs')
         status = 'TRAINED_ODA_JOINT_COMPACT_JOINT_PREFERENCE'
+    elif fixed_arm:
+        fit = train.parents[1]
+        manifest_path = fit / 'manifest.json'
+        if fixed_manifest != digest_file(manifest_path) or continuation['manifest_sha256'] != fixed_manifest:
+            raise ValueError('Fixed-update manifest differs from the requested fit')
+        manifest = json.loads(manifest_path.read_text())
+        result = json.loads((train / 'RESULT.json').read_text())
+        holdout = manifest['train194']
+        carrier = f'{fixed_arm}_targets.jsonl'
+        counts = {'examples': 1000, 'optimizer_updates': 250, 'http_model_requests': 0,
+                  'microbatches': manifest['shared_microbatches'],
+                  'padded_forward_tokens': manifest['shared_padded_sequence_tokens_per_arm']}
+        if (manifest['schema'] != 'joint-compact-fixed-update-extension-v1'
+                or continuation['schema'] != 'oda-joint-compact-fixed-update-v1'
+                or continuation['thinking'] is not False
+                or continuation['seed'] != plan['seed'] or continuation['lora'] != plan['lora']
+                or continuation['script_sha256'] != digest_file(fit / 'train_matched.py')
+                or Path(continuation['warm_adapter_path']).resolve() != adapter.resolve()
+                or Path(continuation['model_path']).resolve() != model.resolve()
+                or not manifest['outputs_sha256'][carrier] == continuation['carrier_sha256'] == digest_file(fit / carrier)
+                or holdout != continuation['train194'] or holdout['n'] != 194
+                or Path(holdout['public_path']).resolve() != Path(panel) / 'public.jsonl'
+                or set(holdout['bound_hashes']) != {'public.jsonl', 'references.jsonl'}
+                or any(digest_file(Path(panel) / name) != checksum for name, checksum in holdout['bound_hashes'].items())
+                or any(result[k] != continuation[k] for k in ('sequence_tokens', 'supervised_tokens'))
+                or any(receipt['arm'] != fixed_arm or receipt['planned'] is not False
+                       or any(receipt[k] != value for k, value in counts.items()) for receipt in (continuation, result))):
+            raise ValueError('Fixed-update fit, completion counters, or TRAIN194 panel differs')
+        status = 'TRAINED_ODA_JOINT_COMPACT_FIXED_UPDATE'
     else:
         if continuation['schema'] != 'oda-joint-compact-hard-v1':
             raise ValueError('Expected hard-example continuation')
