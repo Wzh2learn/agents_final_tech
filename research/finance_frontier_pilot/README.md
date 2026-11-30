@@ -200,7 +200,7 @@ FinQA 首块去重后，用正式三轴导出入口复放，得到八个计费�
 
 保持每道题的首个 Qwen 请求及现有编译器，去掉后续 DeepSeek 回退后，当前 FinQA 前缀由 42/64 降至 38/64，TAT-QA 仍为 30/32。单模型已记录用量分别为 207,363 和 78,648 tokens，所有首调用用量齐全。该复算保留 Qwen→DeepSeek 原提示及首答，核对完整级联的逐题评分与已验收回执一致。纯 Qwen 没有独立端到端计时，复算只用于准确率与用量参照。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa64_tatqa32_qwen_only.{py,json}`。
 
-FinQA 增至 64 题后，复用正式 Risk 回放与相同教师回执。等接管 15 次时，一致性门控／Risk 为 51／52 题、122,861／118,532 tokens。在共同的 118,532-token 上限下，一致性门控接管 13 次、用 118,480 tokens，仍为 51 对 52（配对 −1.56 pp，95% 区间 [−4.84, 0]）。TAT-QA 首 32 题的等 token 上限结果仍为 29 对 29。未新增推理，比较限于已验收前缀的固定教师回执，Risk 无独立在线墙时。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa64_tatqa32_risk.json`。
+FinQA 增至 64 题后，复用正式 Risk 回放与相同教师回执。等接管 15 次时，一致性门控／Risk 为 51／52 题、122,861／118,532 tokens。在共同的 118,532-token 上限下，一致性门控接管 13 次、用 118,480 tokens，仍为 51 对 52（配对 −1.56 pp，95% 区间 [−4.84, 0]）。TAT-QA 首 32 题的等 token 上限结果仍为 29 对 29。未新增推理，比较限于已验收前缀的固定教师回执，Risk 无独立在线墙时。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa64_tatqa32_risk.json`。等接管数时，FinQA 两种策略共同接管 10 题，救回 2 题、错改 1 题。各自独选的 5 题中，一致性门控没有改变正误，Risk 救回 1 道四个本地候选一致但低置信的错题。TAT-QA 的单题差距来自一致性门控独选的一道三票一致题被教师改错。见 `accepted_finqa64_tatqa32_risk_groups.{py,json}`。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
