@@ -174,6 +174,8 @@ TAT-QA 首批 32 道题中，紧凑级联和 Qwen→DeepSeek 同为 30/32，分�
 
 当前队列为 `serving/queued_joint_timing_uniform_thermal_v4/`，官方结果写入 `joint_full_timing_{finqa,tatqa}_uniform_steady_k6_control_thermal_v4`。与停机前版本逐项核对官方题序、八臂、六槽并发、模型、门控及编译口径。FinQA 首块等待约 904 秒后放行。无 LoRA 原版 ODA 对照改由 `serving/queued_native_base_control_thermal_v2/` 等待两库完整验收和冷却后执行。
 
+11 月 28 日，温控版 FinQA 首块 32 题八臂全部验收，用量齐全。紧凑级联为 24/32、56,567 tokens、平均 14.98 秒／题，DeepSeek 直跑为 25/32、55,634 tokens、46.69 秒／题，其余六臂均更慢、用量更多且答对更少。批次总采集 11,750.75 秒，其中温控等待 3,615.04 秒。FinQA 完成后，TAT-QA 加载本地基线权重期间机内最高两次为 91.2、91.8°C，触发硬停，当时 GPU 为 67、66°C，TAT-QA 尚未启动逐题执行。11 月 30 日从已验收的 FinQA 32／TAT-QA 0 接续。模型、编译、门控、六槽和评分均沿用，后续每次只准备一个数据集、至多 32 题，准备前冷却至少 15 分钟，作者级联仍按分片重置随机状态。独立冷却和缓存去重留在逐题计时之外。见该队列的 `attempts/{00001,00002}/` 和 `run_cooled_single_dataset.sh`。
+
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
 六槽 FinQA 首个同题 32 题已完成一次八臂配对，全部用量已知。整块采集由旧四槽试跑的 9,757.09 秒缩短至 7,396.69 秒（24.2%）。两次是独立计时，六槽采用统一编译口径。六槽同批紧凑级联与 DeepSeek 直跑均为 24/32，分别使用 49,810／57,743 tokens，平均每题墙时 13.31／40.42 秒。紧凑级联在该批准确率、用量和墙时同时优于另六臂。后续采用统一六槽协议覆盖两库。见 `finance_frontier_benchmark_20261120_v2/joint_full_timing_finqa_uniform_steady_k6_v1/shards/00000/collection.json`。
@@ -181,6 +183,8 @@ TAT-QA 首批 32 道题中，紧凑级联和 Qwen→DeepSeek 同为 30/32，分�
 该 32 题块中，CAR 和两种 BudgetVerify 合计占采集时间的 68.0%。140 次本地 ODA 调用中，模型步骤占调用墙时的 98.6%。沿用六槽设置。磁盘原占用 24,676 MiB，其中 npm 缓存及 `node_modules` 占 99.1%。[缓存去重工具](compact_timing_caches.py)逐字节比较 npm 包缓存，只处理已验收、无计时写入的批次。对该已结束批次去重后占 8,220 MiB，32 道配对题的八臂分数及墙时复算一致。默认预览，加 `--apply` 执行。
 
 按已验收的六槽分片体积，59 个 32 题块保留全部缓存约需 1.53 TB，检查时 GB10 可用约 1.46 TB。用已去重分片的体积估算约需 0.51 TB。已关闭的旧 TAT-QA 分片真实预览可节省 13.18 GiB。多分片入口为 `compact_timing_caches.py --namespace PATH --from-offset N`，默认预览，`--apply` 只合并字节相同的 npm 缓存。待计时写入退出后使用，现役批次尚未执行去重。
+
+同日实际去重两个已关闭分片，释放 30.09 GiB。评分、计时及运行配置文件校验值一致。接续入口在每批验收和模型服务恢复后处理本批的重复缓存，再为下一批冷却。
 
 三轴导出分支 `research/finance-paired-frontier` 加入七组逐对比较，在八臂计费齐全的同题上给出恢复、错改、准确率差、每题请求用量差与实测墙时差。当前两库各四题的已验收早期回执已成功导出 14 行，保留部分覆盖标识。全量入口已接入该导出版本 `d344c8c9`。
 
