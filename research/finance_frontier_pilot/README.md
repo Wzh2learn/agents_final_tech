@@ -202,6 +202,8 @@ FinQA 首块去重后，用正式三轴导出入口复放，得到八个计费�
 
 FinQA 增至 64 题后，复用正式 Risk 回放与相同教师回执。等接管 15 次时，一致性门控／Risk 为 51／52 题、122,861／118,532 tokens。在共同的 118,532-token 上限下，一致性门控接管 13 次、用 118,480 tokens，仍为 51 对 52（配对 −1.56 pp，95% 区间 [−4.84, 0]）。TAT-QA 首 32 题的等 token 上限结果仍为 29 对 29。未新增推理，比较限于已验收前缀的固定教师回执，Risk 无独立在线墙时。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa64_tatqa32_risk.json`。等接管数时，FinQA 两种策略共同接管 10 题，救回 2 题、错改 1 题。各自独选的 5 题中，一致性门控没有改变正误，Risk 救回 1 道四个本地候选一致但低置信的错题。TAT-QA 的单题差距来自一致性门控独选的一道三票一致题被教师改错。见 `accepted_finqa64_tatqa32_risk_groups.{py,json}`。
 
+TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑级联为 53/64、67,971 tokens、9.17 秒／题，DeepSeek 直跑为 55/64、90,958 tokens、46.97 秒／题，最准确的固定 Qwen→DeepSeek 为 57/64、181,740 tokens、106.42 秒／题。紧凑级联在两库当前前缀上均位于三轴前沿。等接管 5 次时，TAT-QA 一致性门控／Risk 为 53／54，等 token 上限均为 54（66,230／67,475 tokens），与本地选答的 54 题一致。该回放未新增推理。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both64_pareto{.tsv,_paired.tsv,.pdf,.png}` 和 `accepted_both64_risk.json`。
+
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
