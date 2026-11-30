@@ -186,6 +186,8 @@ TAT-QA 首批 32 道题中，紧凑级联和 Qwen→DeepSeek 同为 30/32，分�
 
 FinQA 首块去重后，用正式三轴导出入口复放，得到八个计费完整的策略点和七组逐对差值。紧凑级联与 DeepSeek 直跑均在该批三轴前沿。图表标记为 32 题已验收前缀；准确率按报告簇配对，跨计时块的墙时区间待有足够的完整块再估计。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa32_pareto{.tsv,_paired.tsv,.pdf,.png}`。
 
+温控版 TAT-QA 首块也已验收 32 题，八臂用量齐全。紧凑级联和 DeepSeek 直跑均为 28/32（配对 R1/H1），用量为 33,281 对 39,521 tokens，逐题平均墙时 9.58 对 46.39 秒。Qwen→DeepSeek 为 30/32、80,543 tokens、96.52 秒，DeepSeek→Qwen 为 29/32、38,404 tokens、37.79 秒。两库的合并三轴图已复验，仍标记为各 32 道的前缀。首次计时后 Qwen 恢复，FinQA 从第 33 题继续准备。无 LoRA 等待入口已改为 `run_cooled_upstream.sh`，能识别冷机计时进程；匹配训练的 `run_arm.sh --check` 已用真实数据通过。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both32_pareto{.tsv,_paired.tsv,.pdf,.png}`。
+
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
 六槽 FinQA 首个同题 32 题已完成一次八臂配对，全部用量已知。整块采集由旧四槽试跑的 9,757.09 秒缩短至 7,396.69 秒（24.2%）。两次是独立计时，六槽采用统一编译口径。六槽同批紧凑级联与 DeepSeek 直跑均为 24/32，分别使用 49,810／57,743 tokens，平均每题墙时 13.31／40.42 秒。紧凑级联在该批准确率、用量和墙时同时优于另六臂。后续采用统一六槽协议覆盖两库。见 `finance_frontier_benchmark_20261120_v2/joint_full_timing_finqa_uniform_steady_k6_v1/shards/00000/collection.json`。
