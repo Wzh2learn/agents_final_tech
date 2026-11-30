@@ -130,6 +130,8 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 新增 920 道 TAT-QA 中，915 道与旧训练题共享原表文，913 道在该表文中新增了程序或尺度。109 道与旧题使用相同的数值操作数集合，运行各自程序均正确，双向互换程序在所有合法尺度下均失败。109 道中有 102 道是绝对差额与相对变化，两边同时为多步程序的配对为零。扩容效果仍以独立 TRAIN194 原生评分评估。见 `data/joint_scale_4000_v1/{target_diversity,paired_target_diversity}.json`。
 
+对新增 TAT-QA 监督按同来源复算。920 道中 915 道复用原表文；其中只有 2 道的标准化算式和尺度也曾在同表文出现。460 道新增多步题中，330 道引入该来源此前未见的完整算子序列（317 个来源组），其中 294 道含引用前序结果的除法。341 道新旧算式均有可唯一定位的数据单元格，其中 238 道的新旧定位坐标互不重叠。新增监督主要扩展同来源的算式组合和取数位置，尚未训练 4,000 题版。见 GB10 `data/joint_scale_4000_v1/source_conditioned_operator_replay.{py,json}`。
+
 4,000 题训前入口 `training/scale_4000_v1/run.sh --check` 已验收。`research/finance-scale-adapter`（`2965f58f`）的原生 `--scale-adapter` 已在 GB10 的隔离工作树就位，在获取 GPU 前核对扩容训练回执、固定数据与实际权重。`training/scale_4000_v1/compare_n4.py` 用历史回执验证了七个 TRAIN194 分组的原生评分。普通监督臂在困难 TAT-QA 上的提升已触发备选的退出条件，此轮未启动 4,000 题训练。见 `training/scale_4000_v1/handoff.status.json`。
 
 同一旧门控用于早期难例续训适配器，在 112 道同题 TRAIN 复放中，FinQA 接管从 2/16 变为 6/16，TAT-QA 从 9/96 变为 17/96，两库本地各仅多答对 1 道。预留的 TRAIN128 与原 3,000 题、偏好 256 题和 TRAIN194 均无来源交集，可按名义 20% 为选定的适配器新定阈值。分支 `67ffe58e` 接通重新定阈值后的偏好适配器计时，并让实时和离线复算共用同一选答函数。用 1,865 道归档回执验证，默认选答复现 FinQA 866、TAT-QA 618，统一置信度选答复现 867、621，门控的逐题接管列表完全一致。见 `analysis/compact_answer_confidence_train_v1/gate_shift_replay.json` 和 `serving/queued_semantic_joint_preference_v1/calibrate_selected.sh`。
@@ -175,6 +177,8 @@ TAT-QA 首批 32 道题中，紧凑级联和 Qwen→DeepSeek 同为 30/32，分�
 当前队列为 `serving/queued_joint_timing_uniform_thermal_v4/`，官方结果写入 `joint_full_timing_{finqa,tatqa}_uniform_steady_k6_control_thermal_v4`。与停机前版本逐项核对官方题序、八臂、六槽并发、模型、门控及编译口径。FinQA 首块等待约 904 秒后放行。无 LoRA 原版 ODA 对照改由 `serving/queued_native_base_control_thermal_v2/` 等待两库完整验收和冷却后执行。
 
 11 月 28 日，温控版 FinQA 首块 32 题八臂全部验收，用量齐全。紧凑级联为 24/32、56,567 tokens、平均 14.98 秒／题，DeepSeek 直跑为 25/32、55,634 tokens、46.69 秒／题，其余六臂均更慢、用量更多且答对更少。批次总采集 11,750.75 秒，其中温控等待 3,615.04 秒。FinQA 完成后，TAT-QA 加载本地基线权重期间机内最高两次为 91.2、91.8°C，触发硬停，当时 GPU 为 67、66°C，TAT-QA 尚未启动逐题执行。11 月 30 日从已验收的 FinQA 32／TAT-QA 0 接续。模型、编译、门控、六槽和评分均沿用，后续每次只准备一个数据集、至多 32 题，准备前冷却至少 15 分钟，作者级联仍按分片重置随机状态。独立冷却和缓存去重留在逐题计时之外。见该队列的 `attempts/{00001,00002}/` 和 `run_cooled_single_dataset.sh`。
+
+FinQA 首块去重后，用正式三轴导出入口复放，得到八个计费完整的策略点和七组逐对差值。紧凑级联与 DeepSeek 直跑均在该批三轴前沿。图表标记为 32 题已验收前缀；准确率按报告簇配对，跨计时块的墙时区间待有足够的完整块再估计。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa32_pareto{.tsv,_paired.tsv,.pdf,.png}`。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
