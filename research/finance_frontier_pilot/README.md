@@ -198,6 +198,8 @@ FinQA 首块去重后，用正式三轴导出入口复放，得到八个计费�
 
 12 月 1 日，FinQA 增至 64/1,147 题八臂验收，TAT-QA 为 32/718。FinQA 的紧凑级联与 DeepSeek 直跑分别为 51/64 与 49/64（R5/H3），122,861 与 120,611 tokens，平均 20.20 与 53.42 秒／题。作者级联的一次 Qwen 调用退出且未回传用量，最终选答来自本地 ODA。该题保留于计时及评分，八臂共同计费分母为 63，同题紧凑级联／DeepSeek 直跑为 51／49、121,162／119,905 tokens、19.02／53.65 秒。紧凑级联在该前缀比其余六个 FinQA 策略答对更多、用量更少且更快。当前仅有两块 FinQA、单块 TAT-QA，区间和前沿只描述已验收前缀。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa64_tatqa32_pareto{.tsv,_paired.tsv,.pdf,.png}`。
 
+保持每道题的首个 Qwen 请求及现有编译器，去掉后续 DeepSeek 回退后，当前 FinQA 前缀由 42/64 降至 38/64，TAT-QA 仍为 30/32。单模型已记录用量分别为 207,363 和 78,648 tokens，所有首调用用量齐全。该复算保留 Qwen→DeepSeek 原提示及首答，核对完整级联的逐题评分与已验收回执一致。纯 Qwen 没有独立端到端计时，复算只用于准确率与用量参照。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa64_tatqa32_qwen_only.{py,json}`。
+
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
