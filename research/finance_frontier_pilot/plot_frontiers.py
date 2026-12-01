@@ -420,7 +420,7 @@ def joint_pareto_case(record):
 def joint_workload_sha256(plan):
     """Fingerprint shared policy inputs without including corpus-specific baselines or metrics."""
     fields = ('gate_n', 'gate_rate', 'gate_sha256', 'baseline_serving_sha256', 'serving_sha256',
-              'managed_profile_sha256', 'local_startup_recovery', 'thermal_guard')
+              'managed_profile_sha256', 'local_startup_recovery', 'thermal_guard', 'transport_relocation')
     shared = {name: plan[name] for name in fields if name in plan}
     drivers = plan.get('driver_sha256', {})
     for name in ('table_scope_replay.py', 'scoring.py'):
@@ -998,9 +998,8 @@ def main():
             protocol = ('scheduling', 'joint_workers', 'frozen_block_size', 'actor_store_scope', 'local_selection')
             if len({tuple(rows[0][field] for field in protocol) for rows in charts}) != 1:
                 parser.error('Pass timing namespaces measured under one load protocol')
-            if len(charts) == 2 and all(rows[0]['scope'] == 'full_official' for rows in charts):
-                if len({rows[0]['shared_workload_sha256'] for rows in charts}) != 1:
-                    parser.error('Pass full timing namespaces with the same gate, compiler and serving profiles')
+            if len({rows[0]['shared_workload_sha256'] for rows in charts}) != 1:
+                parser.error('Pass timing namespaces with the same gate, compiler and serving profiles')
             charts.sort(key=lambda rows: rows[0]['dataset'])
             paired_rows.sort(key=lambda row: row['dataset'])
             render_joint_pareto(charts, args.output, args.label)

@@ -155,15 +155,32 @@ def test_joint_pareto_rejects_mixing_rolling_and_wave_schedules(plotting, monkey
     assert 'one load protocol' in capsys.readouterr().err
 
 
-def test_joint_pareto_rejects_mixing_full_gate_compiler_or_service_profiles(plotting, monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize('scope, changed', [
+    ('full_official', 'gate_sha256'),
+    ('full_official', 'transport_relocation'),
+    ('partial_frozen_prefix', 'gate_sha256'),
+    ('partial_frozen_prefix', 'transport_relocation'),
+])
+def test_joint_pareto_rejects_mixed_workloads(plotting, monkeypatch, tmp_path, capsys, scope, changed):
     def load(path, *, allow_partial, paired_rows):
-        return [{'dataset': path.name, 'scope': 'full_official', 'joint_workers': 4, 'actor_store_scope': 'isolated',
+        plan = {'gate_sha256': 'a' * 64, 'serving_sha256': 'b' * 64}
+        if path.name == 'tatqa':
+            plan[changed] = 'c' * 64 if changed == 'gate_sha256' else {
+                'archived_endpoint': 'http://127.0.0.1:8001/v1',
+                'live_endpoint': 'http://127.0.0.1:8002/v1',
+                'live_serving_sha256': 'd' * 64,
+            }
+        return [{'dataset': path.name, 'scope': scope, 'joint_workers': 4, 'actor_store_scope': 'isolated',
                  'scheduling': 'rolling', 'frozen_block_size': 32, 'local_selection': 'same-selection',
-                 'shared_workload_sha256': path.name}]
+                 'shared_workload_sha256': plotting.joint_workload_sha256(plan)}]
 
     monkeypatch.setattr(plotting, 'load_joint_pareto', load)
-    monkeypatch.setattr(sys, 'argv', ['plot_frontiers', '--joint-pareto', 'finqa', 'tatqa',
-                                     '--output', str(tmp_path / 'export/live')])
+    monkeypatch.setattr(plotting, 'render_joint_pareto', lambda *args: None)
+    monkeypatch.setattr(plotting, 'write_joint_pareto', lambda *args: None)
+    cli = ['plot_frontiers', '--joint-pareto', 'finqa', 'tatqa', '--output', str(tmp_path / 'export/live')]
+    if scope == 'partial_frozen_prefix':
+        cli.append('--allow-partial')
+    monkeypatch.setattr(sys, 'argv', cli)
     with pytest.raises(SystemExit) as exit_state:
         plotting.main()
     assert exit_state.value.code == 2
