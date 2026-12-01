@@ -74,7 +74,36 @@ metric="$HOME/wzh/research_evidence/agent_learning_20261030/tools/tatqa/870accc4
 out="$study/serving/$label"
 image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
 alias=oda-compact-joint
-base=http://127.0.0.1:18157/v1
+port=18157
+joint_reference=()
+if [[ -n ${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
+    port=$FINANCE_TIMING_LOOPBACK_PORT
+    if [[ $preference_arm != control || ${1:-} != --joint-timing || ! $port =~ ^[1-9][0-9]{3,4}$ ||
+            " ${*:2} " != *' --joint-workers 4 '* ]] ||
+            ((port < 1024 || port > 65535 || port == 18157)); then
+        echo 'A fixed private loopback port is allowed only for the control joint-timing arm.' >&2
+        exit 2
+    fi
+    for flag in "${@:2}"; do
+        case $flag in
+            --next-joint-timing|--ba*|--joint-ref*)
+                echo 'Use a single timing shard and the launcher-selected transport profile.' >&2
+                exit 2
+                ;;
+        esac
+    done
+    archive="$study/serving/joint_preference_control_calibration_v1/serving_profile.json"
+    test -s "$archive"
+    joint_reference=(--joint-reference-profile "$archive")
+    "$python" -B - "$port" <<'PY_PORT_CHECK'
+import socket
+import sys
+
+with socket.socket() as listener:
+    listener.bind(('127.0.0.1', int(sys.argv[1])))
+PY_PORT_CHECK
+fi
+base="http://127.0.0.1:$port/v1"
 export PYTHONPATH="$driver:$repo:$repo/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 joint_timing_batches() (
@@ -305,7 +334,7 @@ launched=1
 cid=$(docker run -d --name "$compact_name" --pull never --network host --ipc host \
     --device nvidia.com/gpu=all -v "$model:/models/oda:ro" -v "$adapter:/adapters/joint:ro" \
     -v "$HOME/wzh/vllm_cache:/root/.cache/vllm" -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
-    "$image" vllm serve /models/oda --host 127.0.0.1 --port 18157 --served-model-name oda-fin-rl-8b \
+    "$image" vllm serve /models/oda --host 127.0.0.1 --port "$port" --served-model-name oda-fin-rl-8b \
     --dtype bfloat16 --gpu-memory-utilization 0.23 --kv-cache-memory 5368709120 --max-model-len 16384 \
     --max-num-seqs 12 --max-num-batched-tokens 12288 --enable-prefix-caching --enforce-eager --reasoning-parser qwen3 \
     --enable-lora --max-lora-rank 8 --lora-dtype bfloat16 --max-loras 1 --max-cpu-loras 1 \
@@ -351,7 +380,8 @@ elif [[ ${1:-} == --joint-timing ]]; then
     tabfm_deps="$HOME/wzh/external_research_sources/finance_frontier/budgetverify-tabfm-deps-v1"
     PYTHONPATH="$tabfm_deps:$PYTHONPATH" "$python" -B -u "$driver/live_policy_timing.py" --stage eval --base "$base" --compare-baselines \
         --compact-container "$cid" \
-        --joint-serving-profile "$out/serving_profile.json" --metric-dir "$metric" "$@" >"$out/eval.log" 2>&1
+        --joint-serving-profile "$out/serving_profile.json" --metric-dir "$metric" \
+        "${joint_reference[@]}" "$@" >"$out/eval.log" 2>&1
 elif [[ ${1:-} == --live-teacher ]]; then
     shift
     profile_digest=$(sha256sum "$out/serving_profile.json" | cut -d ' ' -f 1)

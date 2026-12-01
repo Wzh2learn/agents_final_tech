@@ -598,7 +598,46 @@ def thermal_arm_guard(script, log, profile):
     return before_arm
 
 
-def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=None, thermal_check=None):
+def local_generation_posts(container):
+    logs = subprocess.run(['docker', 'logs', container], check=True, capture_output=True, text=True, timeout=30)
+    marker = '"POST /v1/chat/completions HTTP/1.1" 200 OK'
+    return sum(line.endswith(marker) for line in (logs.stdout + '\n' + logs.stderr).splitlines())
+
+
+def owned_local_generation_posts(root, block_records):
+    root = root.resolve()
+    expected = 0
+    for policies in block_records:
+        for record in policies.values():
+            local = {name: call for name, call in record['calls'].items() if 'provider_posts' not in call}
+            if len(local) != record['local_call_cost']['calls']:
+                raise ValueError('Local receipt count differs from the route cost record')
+            for name, call in local.items():
+                if name.endswith('#bun-startup'):
+                    original = Path(call['path'])
+                    retry = local.get(name.removesuffix('#bun-startup'), {})
+                    folder = (root / original.parent).resolve()
+                    if (not folder.is_relative_to(root)
+                            or retry.get('path') != (original.parent / 'startup-retry/call.json').as_posix()
+                            or not recoverable_bun_startup(folder, {**call, 'text': ''})):
+                        raise ValueError('An excluded Bun startup must have its verified retry receipt')
+                    continue
+                steps = (call.get('usage') or {}).get('steps')
+                if type(steps) is not int or steps < 1:
+                    raise ValueError('Local call lacks successful generated-step accounting')
+                expected += steps
+    return expected
+
+
+def reconcile_local_generation(container, root, block_records):
+    server_posts = local_generation_posts(container)
+    expected = owned_local_generation_posts(root, block_records)
+    return {'owned_generation_posts': expected, 'server_generation_http_200': server_posts,
+            'status': 'matched' if server_posts == expected else 'mismatch'}
+
+
+def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=None, thermal_check=None,
+                 transport_root=None):
     """Yield complete blocks in frozen order and preserve the entire failed block."""
     campus_lock = Lock()
     block_width = steady_block or workers
@@ -646,6 +685,15 @@ def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=No
                 if statuses != {'complete'}:
                     stop = 'route_error' if 'incomplete_error' in statuses else 'gateway_budget'
                     break
+            transport_audit = None
+            if stop is None and transport_root is not None:
+                try:
+                    transport_audit = reconcile_local_generation(args.compact_container, transport_root, records)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    transport_audit = {'status': 'unverified', 'failure_type': type(error).__name__,
+                                       'reason': str(error)}
+                if transport_audit['status'] != 'matched':
+                    stop = 'local_request_attribution'
             index = (offset + start) // block_width
             for slot, ((row, _), record) in enumerate(zip(block, records, strict=True)):
                 report = {k: row[k] for k in ('dataset', 'id', 'report')}
@@ -653,6 +701,8 @@ def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=No
                               block_size=len(block), block_slot=slot)
                 if slot == 0:
                     report['arm_batches'] = batches
+                    if transport_audit is not None:
+                        report['transport_request_counts'] = transport_audit
                 yield report, stop
             if stop is not None:
                 return
@@ -693,6 +743,10 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
         raise ValueError('Steady timing requires 32-question blocks and four, six, or eight isolated actor slots')
     if steady_block is None and not 1 <= workers <= 4:
         raise ValueError('Non-steady timing supports at most four workers')
+    transport_root = root if getattr(args, 'joint_reference_profile', None) is not None else None
+    if transport_root is not None:
+        if steady_block is None or len(cases) > steady_block or local_generation_posts(args.compact_container) != 0:
+            raise ValueError('Isolated transport requires one shard on a fresh local engine')
 
     def measure(row, policy, *, actor_slot=0, **kwargs):
         selected_actors = actors if actor_slots is None else actor_slots[actor_slot]
@@ -700,7 +754,7 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
                              **kwargs)
 
     produced = (wave_reports(args, cases, gold, measure, workers, joint_offset, steady_block=steady_block,
-                             thermal_check=thermal_check) if workers > 1
+                             thermal_check=thermal_check, transport_root=transport_root) if workers > 1
                 else serial_reports(args, cases, gold, measure))
     with (root / 'outcomes.jsonl').open('x', encoding='utf-8') as stream:
         for report, stop in produced:
@@ -756,6 +810,8 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
         raise RuntimeError('A timing wave failed; inspect its recorded route attempts')
     if stop == 'thermal_guard':
         raise RuntimeError('Thermal guard aborted before arm admission; inspect the shard thermal log')
+    if stop == 'local_request_attribution':
+        raise RuntimeError('Local model requests did not reconcile; inspect the saved incomplete timing block')
 
 
 def summarize_timed_policies(pair_records):
@@ -791,7 +847,24 @@ def wave_strata(rows, policies):
     return strata
 
 
-def check_joint_serving(args, baseline, compact):
+def archived_joint_endpoint(base, live, archived):
+    """Admit a changed loopback port and pin every other serving field."""
+    def endpoint(argv):
+        if argv.count('--host') != 1 or argv.count('--port') != 1:
+            raise ValueError('Expected one explicit local host and port in each serving profile')
+        return local_endpoint(f'http://{argv[argv.index("--host") + 1]}:{argv[argv.index("--port") + 1]}/v1')
+
+    old_base = endpoint(archived['argv'])
+    new_base = endpoint(live['argv'])
+    argv = live['argv'].copy()
+    argv[argv.index('--port') + 1] = archived['argv'][archived['argv'].index('--port') + 1]
+    if (old_base != 'http://127.0.0.1:18157/v1' or base != new_base or new_base == old_base
+            or {**live, 'argv': argv} != archived):
+        raise ValueError('The live serving profile must differ from the frozen reference only by its loopback port')
+    return old_base
+
+
+def check_joint_serving(args, baseline, compact, archived=None):
     """Require the exact live container and the same admitted base model settings."""
     template = '\n'.join('{{json .' + field + '}}' for field in ('Image', 'Config.Cmd', 'Mounts', 'State.Running'))
     image, argv, mounts, running = map(json.loads, subprocess.check_output(
@@ -803,8 +876,9 @@ def check_joint_serving(args, baseline, compact):
     keys = ('--dtype', '--max-model-len', '--max-num-seqs', '--max-num-batched-tokens',
             '--served-model-name', '--reasoning-parser', '--port')
     old = baseline['argv']
+    comparable = archived['argv'] if archived is not None else argv
     if (baseline['image'] != image or old[:3] != argv[:3]
-            or any(old[old.index(key) + 1] != argv[argv.index(key) + 1] for key in keys)
+            or any(old[old.index(key) + 1] != comparable[comparable.index(key) + 1] for key in keys)
             or any((flag in old) != (flag in argv) for flag in ('--enable-prefix-caching', '--enforce-eager'))):
         raise ValueError('Joint and original baseline base-engine settings differ')
     model_path = argv[2]
@@ -860,6 +934,7 @@ def joint_history(shards, plan, plan_hash):
         contract = json.loads(contract_path.read_text(encoding='utf-8'))
         start, order = len(accepted), contract['case_order']
         if (contract['schema'] != schema or contract['joint_plan_sha256'] != plan_hash
+                or contract.get('transport_relocation') != plan.get('transport_relocation')
                 or contract['case_offset'] != start or not order or order != target[start:start + len(order)]):
             raise ValueError('Joint shard must be a contiguous attempt on the next frozen question IDs')
         if workers > 1 and (contract.get('joint_workers') != workers or start % width
@@ -923,6 +998,12 @@ def joint_history(shards, plan, plan_hash):
                             raise ValueError('A thermal timing arm requires its pre-admission wait receipt')
                 buffer.append(row)
                 if len(buffer) == size:
+                    if plan.get('transport_relocation') is not None:
+                        expected_posts = owned_local_generation_posts(path, [r['policies'] for r in buffer])
+                        if buffer[0].get('transport_request_counts') != {
+                                'owned_generation_posts': expected_posts, 'server_generation_http_200': expected_posts,
+                                'status': 'matched'}:
+                            raise ValueError('A complete isolated block requires reconciled local server requests')
                     accepted.extend(buffer)
                     buffer.clear()
     return accepted, len(attempts)
@@ -1029,13 +1110,29 @@ def run(args, benchmark, ledger_root):
     if serve['model'] != ODA or serve['checkpoint'] != ODA_CHECKPOINT:
         raise ValueError('ODA requires the pinned local serving profile and checkpoint')
     compact_profile = None
+    archive_args = args
+    transport = None
     if joint_path is not None:
         from live_compact_teacher import gate_profile
 
         policy = json.loads(joint_path.read_text(encoding='utf-8'))
         compact_serve = json.loads(args.joint_serving_profile.read_text(encoding='utf-8'))
-        check_joint_serving(args, serve, compact_serve)
-        gate = gate_profile(policy, compact_serve, digest_file(args.joint_serving_profile), JOINT_N, JOINT_RATE)
+        live_serving_sha = digest_file(args.joint_serving_profile)
+        reference_path = getattr(args, 'joint_reference_profile', None)
+        reference = None
+        if reference_path is not None:
+            reference = json.loads(reference_path.read_text(encoding='utf-8'))
+            archive_args = copy(args)
+            archive_args.base = archived_joint_endpoint(args.base, compact_serve, reference)
+            transport = {'archived_endpoint': archive_args.base, 'live_endpoint': args.base,
+                         'live_serving_sha256': live_serving_sha}
+        if reference is None:
+            check_joint_serving(args, serve, compact_serve)
+        else:
+            check_joint_serving(args, serve, compact_serve, reference)
+        serving_sha = digest_file(reference_path) if reference_path is not None else live_serving_sha
+        gate = gate_profile(policy, reference if reference is not None else compact_serve,
+                            serving_sha, JOINT_N, JOINT_RATE)
         driver = Path(__file__).resolve().parent
         files = ('live_policy_timing.py', 'live_compact_teacher.py', 'compact_consensus.py', 'compact_frontier.py',
                  'benchmark_actions.py', 'table_scope_replay.py', 'scoring.py', 'school_benchmark.py',
@@ -1081,7 +1178,9 @@ def run(args, benchmark, ledger_root):
         selectors, baseline_metadata = None, {}
         roles = ('solve',)
         if joint is not None:
-            selectors, baseline_metadata = joint_selectors(args, benchmark, serve_path, providers, resources, ledger_root)
+            # These selectors fit against saved archives. Live inference is dispatched below using args.base.
+            selectors, baseline_metadata = joint_selectors(archive_args, benchmark, serve_path, providers, resources,
+                                                           ledger_root)
             roles = ('solve', 'verify', 'probe', 'repair')
         elif args.compare_baselines:
             from live_author_cascade import load_isolated_author_cascade
@@ -1121,7 +1220,7 @@ def run(args, benchmark, ledger_root):
                 'policies': list(JOINT_POLICIES), 'ordering_seed': ORDER_SEED, 'local_seed': JOINT_SEED,
                 'gate_n': JOINT_N, 'gate_rate': JOINT_RATE, 'gate_sha256': digest_file(joint_path),
                 'baseline_serving_sha256': digest_file(serve_path),
-                'serving_sha256': digest_file(args.joint_serving_profile),
+                'serving_sha256': serving_sha,
                 'opencode_sha256': digest_file(args.opencode), 'driver_sha256': driver_hashes,
                 'managed_profile_sha256': provider_digest, 'baseline_policies': baseline_metadata,
                 'endpoint': args.base, 'local_role_outputs': {role: 4096 for role in roles},
@@ -1159,6 +1258,8 @@ def run(args, benchmark, ledger_root):
                                         'advance the prefix; the true final remainder is reported separately.')
                 if thermal_script is not None:
                     plan['measurement'] += ' Thermal waits occur before arm admission and are recorded separately.'
+            if transport is not None:
+                plan['transport_relocation'] = transport
             shard, todo, start, plan_hash = joint_shard(args, benchmark, resources, plan, cases)
             if shard is None:
                 return
@@ -1171,6 +1272,8 @@ def run(args, benchmark, ledger_root):
                               'joint_workers': workers, 'executed_timing_driver_sha256': driver_hashes['live_policy_timing.py'],
                               'author_observed_campus_ledger_sha256': author_ledger_observed,
                               **actor_profile, **steady_profile,
+                              **({'transport_relocation': transport, 'transport_container_id': args.compact_container}
+                                 if transport is not None else {}),
                               'gateway_batch': {'posts_before': opening_posts, 'tokens_before': opening_tokens,
                                                 'post_limit': budget.posts, 'token_limit': budget.tokens}})
             if isolated:
@@ -1267,6 +1370,8 @@ def main():
                              help='Measure a bounded shard of the frozen full official joint/strong-baseline comparison')
     parser.add_argument('--joint-serving-profile', type=Path,
                         help='Recorded base and joint LoRA configuration of the admitted live container')
+    parser.add_argument('--joint-reference-profile', type=Path,
+                        help='Frozen calibration profile for a four-slot timing run on a separate loopback port')
     parser.add_argument('--joint-workers', type=int, choices=(1, 2, 3, *JOINT_STEADY_WORKERS), default=1,
                         help='Joint-only same-arm concurrency (default 1, serial; above 4 requires steady timing)')
     parser.add_argument('--joint-isolated-actor-slots', action='store_true',
@@ -1283,6 +1388,10 @@ def main():
     parser.add_argument('--tabfm-checkpoint', type=Path)
     parser.add_argument('--opencode', type=Path, default=Path.home() / '.opencode/bin/opencode')
     args = parser.parse_args()
+    if args.joint_reference_profile is not None and (not args.joint_gate or args.joint_workers != 4
+            or args.joint_steady_block != 32 or args.thermal_guard_script is None
+            or not args.joint_reference_profile.is_file()):
+        parser.error('--joint-reference-profile requires four-slot thermal joint timing and a frozen profile file')
     if args.joint_workers > 1 and not args.joint_gate:
         parser.error('--joint-workers above one requires --joint-gate')
     if args.joint_isolated_actor_slots and (not args.joint_gate or args.joint_workers <= 1):
