@@ -230,6 +230,10 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 
 原 27B 模型在冷却后恢复可用。无 LoRA 对照两次在共享 GPU 占用期间等待，21:30 连续空闲且温度就绪 181 秒后放行。用同题、同提示、贪心单采样、80-token 上限复算 FinQA 首批 32 题，原版／3,000 题执行对齐适配版为 2／26 道严格可执行正确（R24/H0），输入均为 41,939 tokens，输出为 2,465／747 tokens。原版 26 道因达到输出上限而未交付程序，这组贡献 20 道恢复；3 道已交付但未执行的题全部恢复，另恢复 1 道已执行的错题。适配版 32 道均可执行。该前缀的增量主要来自完成程序交付，待两库全量验证。见 `serving/{native_base_official_thermal_v2,official_v2}/measurements/` 与 `serving/queued_native_base_control_thermal_v2/shared_gpu_wait.jsonl`。四槽正式计时配置已冻结，尚未采集。
 
+固定本机端口的第二轮在同一前缀复现 2／26、R24/H0。两次运行各有 32 条评测回执，服务各记录 34 次成功生成请求；第二轮在评测请求结束后的 45 秒内仍有额外生成。两批保留为准确率和逐请求用量诊断，整机计量及墙时留给隔离全量对照。22:00 新批次以系统分配的独立本机端口放行，沿用相同温控和评测设置，全量结束后核对服务请求数与评测回执。见 `serving/native_base_official_thermal_v{2,3,4}/` 及 `research/finance-thermal-base-control`（`1911c909`）。
+
+为检验按预算接管时，候选一致但答错的题能否用教师修回，锁定来源隔离的 TRAIN128 拟合、Hard112 复核与统一提示。回收 49 份同条件回执，新补采首两批 96 份（145,339 tokens），第三批已启动。预先锁定同调用数和等实测教师 token 上限，对比冻结一致性、最低置信度 Risk 和预测净收益／成本排序。见 `analysis/train_full_teacher_v1/utility_protocol.json`。
+
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
