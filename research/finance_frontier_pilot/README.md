@@ -142,6 +142,8 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 对新增 1,000 题与旧题回放配成 1,000 对。每对的数据集及步数类型一致，474 对同来源，且旧题无重复。两臂同从 3,000 题适配器暖启动，共用 250 次更新、509 个微批次和 885,448 个填充后 tokens；实际监督为 26,914 对 26,922 tokens。新增与回放分别覆盖 923 和 879 个来源组。该对照隔开新增监督与更新步数，比较的是这两组训练材料的整体效果。GB10 在臂间冷却时生成两份载体并逐字节复验。TRAIN194 的冻结输入与两臂训练计划均通过实际 CPU 校验，训练等待 GPU 空闲。见 `training/scale_4000_v1/fixed_update_extension_v1/manifest.json`，评测分支 `research/finance-fixed-update-serving`（`3944aaf1`）。
 
+12 月 1 日，匹配续训已在 GB10 等待 FinQA 128／TAT-QA 96 的完整八臂边界。两臂及 TRAIN194 的单答、四采样评估依次使用同一台设备，保留冷却门槛；完成并恢复 27B 后，从已验收偏移接续原正式对照。训练与评测的 CPU 前置检查均通过，尚无该组模型结果。见同目录 `matched_appointment_00005.log`，评测入口为 `research/finance-fixed-update-serving`（`61812b2e`）。
+
 4,000 题训前入口 `training/scale_4000_v1/run.sh --check` 已验收。`research/finance-scale-adapter`（`2965f58f`）的原生 `--scale-adapter` 已在 GB10 的隔离工作树就位，在获取 GPU 前核对扩容训练回执、固定数据与实际权重。`training/scale_4000_v1/compare_n4.py` 用历史回执验证了七个 TRAIN194 分组的原生评分。普通监督臂在困难 TAT-QA 上的提升已触发备选的退出条件，此轮未启动 4,000 题训练。见 `training/scale_4000_v1/handoff.status.json`。
 
 同一旧门控用于早期难例续训适配器，在 112 道同题 TRAIN 复放中，FinQA 接管从 2/16 变为 6/16，TAT-QA 从 9/96 变为 17/96，两库本地各仅多答对 1 道。预留的 TRAIN128 与原 3,000 题、偏好 256 题和 TRAIN194 均无来源交集，可按名义 20% 为选定的适配器新定阈值。分支 `67ffe58e` 接通重新定阈值后的偏好适配器计时，并让实时和离线复算共用同一选答函数。用 1,865 道归档回执验证，默认选答复现 FinQA 866、TAT-QA 618，统一置信度选答复现 867、621，门控的逐题接管列表完全一致。见 `analysis/compact_answer_confidence_train_v1/gate_shift_replay.json` 和 `serving/queued_semantic_joint_preference_v1/calibrate_selected.sh`。
