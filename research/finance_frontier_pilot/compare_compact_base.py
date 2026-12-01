@@ -5,17 +5,32 @@ import json
 from collections import Counter
 from pathlib import Path
 from statistics import median
+from urllib.parse import urlsplit
 
 from benchmark_actions import digest_file, freeze, read_panel
 from compact_consensus import api_usage, compact_prompt, compact_request, evaluate_choices, grade_choices
 from diagnose import paired_effect
 from live_policy_timing import OFFICIAL_COUNTS
+from run_pilot import local_endpoint
 
 ARCHIVED_ADAPTED_COMPILER = 'ae9be2eef98e06faff1367651de60367a989d97c015d9bd047ad3e4c6a65b0bf'
 
 
 def read(path):
     return json.loads(path.read_bytes())
+
+
+def engine_argv(profile, endpoint):
+    argv = profile['argv']
+    if (not isinstance(argv, list) or argv.count('--host') != 1 or argv.count('--port') != 1
+            or profile.get('endpoint', endpoint) != endpoint):
+        raise ValueError('Expected one bound loopback endpoint for the native engine')
+    host_index = argv.index('--host') + 1
+    port_index = argv.index('--port') + 1
+    port = str(urlsplit(local_endpoint(endpoint)).port)
+    if argv[host_index:host_index + 1] != ['127.0.0.1'] or argv[port_index:port_index + 1] != [port]:
+        raise ValueError('The recorded engine argv must match the actual local request endpoint')
+    return [*argv[:port_index], '<loopback-port>', *argv[port_index + 1:]]
 
 
 def arm(directory, model, index, identity):
@@ -78,8 +93,11 @@ def main():
              for i, row in enumerate(public)}
     base, bp, bm, bsum = arm(args.base, 'oda-fin-rl-8b', index, identity)
     adapted, ap, am, asum = arm(args.adapted, 'oda-compact-joint', index, identity)
+    base_argv = engine_argv(bp, read(args.base / 'run.json')['base'])
+    adapted_argv = engine_argv(ap, read(args.adapted / 'run.json')['base'])
     if (bp.get('base_only') is not True or 'request_adapter' not in bp or bp['request_adapter'] is not None
-            or any(bp[key] != ap[key] for key in ('image', 'argv', 'mounts', 'adapter_files')) or bm != am):
+            or any(bp[key] != ap[key] for key in ('image', 'mounts', 'adapter_files'))
+            or base_argv != adapted_argv or bm != am):
         raise ValueError('The two requests must share the vLLM engine contract and exact ODA weights')
     datasets = {}
     for dataset, n in OFFICIAL_COUNTS.items():

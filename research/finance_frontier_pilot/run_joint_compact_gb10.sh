@@ -92,7 +92,8 @@ model="$HOME/wzh/models/hf/ODA-Fin-RL-8B-948c22ea"
 metric="$HOME/wzh/research_evidence/agent_learning_20261030/tools/tatqa/870accc41953dcde885aabeb963d94aabdc0fbc3"
 out="$study/serving/$label"
 image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
-base=http://127.0.0.1:18157/v1
+port=18157
+base="http://127.0.0.1:$port/v1"
 export PYTHONPATH="$driver:$repo:$repo/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 joint_timing_batches() (
@@ -319,11 +320,25 @@ flock -w 100 9
 [[ $(docker inspect --format '{{.State.Running}}' "$teacher" 2>/dev/null || true) != true ]]
 awk '/^MemAvailable:/{if ($2<50331648) exit 1; print}' /proc/meminfo
 
+if [[ $alias == oda-fin-rl-8b ]]; then
+    port=$("$python" -B - <<'PY_BASE_PORT'
+import socket
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+    listener.bind(('127.0.0.1', 0))
+    port = listener.getsockname()[1]
+    if port == 18157:
+        raise SystemExit('Kernel selected the shared research port')
+    print(port)
+PY_BASE_PORT
+    )
+    base="http://127.0.0.1:$port/v1"
+fi
 launched=1
 cid=$(docker run -d --name "$compact_name" --pull never --network host --ipc host \
     --device nvidia.com/gpu=all -v "$model:/models/oda:ro" -v "$adapter:/adapters/joint:ro" \
     -v "$HOME/wzh/vllm_cache:/root/.cache/vllm" -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
-    "$image" vllm serve /models/oda --host 127.0.0.1 --port 18157 --served-model-name oda-fin-rl-8b \
+    "$image" vllm serve /models/oda --host 127.0.0.1 --port "$port" --served-model-name oda-fin-rl-8b \
     --dtype bfloat16 --gpu-memory-utilization 0.23 --kv-cache-memory 5368709120 --max-model-len 16384 \
     --max-num-seqs 12 --max-num-batched-tokens 12288 --enable-prefix-caching --enforce-eager --reasoning-parser qwen3 \
     --enable-lora --max-lora-rank 8 --lora-dtype bfloat16 --max-loras 1 --max-cpu-loras 1 \
@@ -352,6 +367,10 @@ container, adapter, train, out, base, alias = sys.argv[1:]
 template = '\n'.join('{{json .' + field + '}}' for field in ('Image', 'Config.Cmd', 'Mounts'))
 image, argv, mounts = map(json.loads, subprocess.check_output(
     ['docker', 'inspect', '--format', template, container], text=True).splitlines())
+base_only = alias == 'oda-fin-rl-8b'
+if base_only and (argv.count('--host') != 1 or argv.count('--port') != 1
+                  or base != f'http://{argv[argv.index("--host") + 1]}:{argv[argv.index("--port") + 1]}/v1'):
+    raise ValueError('Base-only endpoint does not match the actual container command')
 freeze(Path(out) / 'serving_profile.json', {
     'model': alias, 'image': image, 'argv': argv,
     'mounts': [{k: entry[k] for k in ('Source', 'Destination', 'RW')}
@@ -359,7 +378,7 @@ freeze(Path(out) / 'serving_profile.json', {
     'adapter_files': {name: digest_file(Path(adapter) / name)
                       for name in ('adapter_config.json', 'adapter_model.safetensors')},
     'training_result_sha256': digest_file(Path(train) / 'RESULT.json'),
-    **({'base_only': True, 'request_adapter': None} if alias == 'oda-fin-rl-8b' else {}),
+    **({'base_only': True, 'request_adapter': None, 'endpoint': base} if base_only else {}),
 })
 wait_service(base, alias, 360)
 PY
