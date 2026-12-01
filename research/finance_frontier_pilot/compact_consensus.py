@@ -31,6 +31,8 @@ from table_scope_replay import representation
 SAMPLE_COUNTS = (1, 4, 8)
 THERMAL_DUTY = {'chunk_questions': 32, 'max_work_seconds': 2700,
                 'cooldown_seconds': 900, 'stable_seconds': 180}
+ENGINE_DRAIN_TIMEOUT_SECONDS = 45.0
+ENGINE_DRAIN_POLL_SECONDS = 0.5
 COMPACT_SYSTEM = 'Answer the provided task using the supplied evidence.'
 OPERAND_PLAN_INSTRUCTION = (
     '\nFirst write Plan: with up to two operand sources in order: Trow,col (table), '
@@ -303,6 +305,37 @@ def thermal_chunk_guard(script, log, profile):
     return before_chunk
 
 
+def wait_for_drained_engine(snapshot, log, group, boundary):
+    started = perf_counter()
+    counts = dict(running=None, waiting=None)
+    last_error = None
+    drained = False
+    while (remaining := ENGINE_DRAIN_TIMEOUT_SECONDS - (perf_counter() - started)) > 0:
+        try:
+            status = snapshot(min(remaining, 2.0))
+        except (OSError, ValueError) as error:
+            last_error = type(error).__name__
+        else:
+            counts = {key: status.get(key) for key in counts}
+            last_error = None
+            if all(value == 0 for value in counts.values()) and perf_counter() - started <= ENGINE_DRAIN_TIMEOUT_SECONDS:
+                drained = True
+                break
+        remaining = ENGINE_DRAIN_TIMEOUT_SECONDS - (perf_counter() - started)
+        if remaining > 0:
+            sleep(min(ENGINE_DRAIN_POLL_SECONDS, remaining))
+    elapsed = perf_counter() - started
+    with log.open('a', encoding='utf-8') as stream:
+        print(json.dumps({'group': group, 'boundary': boundary, 'status': 'drained' if drained else 'timeout',
+                          'elapsed_seconds': elapsed, **counts, 'last_metrics_error': last_error}, allow_nan=False),
+              file=stream)
+    if not drained:
+        raise RuntimeError(f'Native engine did not drain within {ENGINE_DRAIN_TIMEOUT_SECONDS:g}s '
+                           f'(running={counts["running"]}, waiting={counts["waiting"]}, '
+                           f'last metrics error={last_error})')
+    return status, elapsed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--panel', required=True, type=Path)
@@ -370,12 +403,14 @@ def main():
                     score=grade_choices(row, case['decision'], gold[key], args.metric_dir))
         return case
 
-    def snapshot():
-        with urlopen(local_endpoint(args.base).removesuffix('/v1') + '/metrics', timeout=args.timeout) as stream:
+    def snapshot(timeout=None):
+        timeout = args.timeout if timeout is None else min(timeout, args.timeout)
+        with urlopen(local_endpoint(args.base).removesuffix('/v1') + '/metrics', timeout=timeout) as stream:
             return metrics_snapshot(stream.read().decode('utf-8'))
 
     pause = (thermal_chunk_guard(args.thermal_guard_script, args.output / 'thermal_guard.jsonl', thermal)
              if thermal is not None else None)
+    drain_log = args.output / 'engine_drain.jsonl'
     grouped = {}
     engine_batches = {}
     with (args.output / 'cases.jsonl').open('x', encoding='utf-8') as stream:
@@ -395,23 +430,19 @@ def main():
             for dataset in sorted({row['dataset'] for row in public}):
                 for n in args.n:
                     group = f'{dataset}/n{n}'
-                    before = snapshot() if args.measure_exclusive_engine else None
+                    before = snapshot() if args.measure_exclusive_engine and pause is None else None
                     if before is not None and any(before.get(key) != 0 for key in ('running', 'waiting')):
                         raise RuntimeError('exclusive engine measurement requires an idle service')
                     jobs = ((i, row, n) for i, row in enumerate(public) if row['dataset'] == dataset)
                     chunks = (iter(lambda: tuple(islice(jobs, thermal['chunk_questions'])), ())
                               if pause is not None else (jobs,))
-                    elapsed, thermal_seconds = 0.0, 0.0
+                    elapsed, thermal_seconds, drain_seconds = 0.0, 0.0, 0.0
                     for chunk in chunks:
                         if pause is not None:
-                            for attempt in range(20):
-                                if attempt:
-                                    sleep(0.1)
-                                status = snapshot()
-                                if all(status.get(key) == 0 for key in ('running', 'waiting')):
-                                    break
-                            else:
-                                raise RuntimeError('Thermal guard requires a fully drained native engine')
+                            status, waited = wait_for_drained_engine(snapshot, drain_log, group, 'before_chunk')
+                            drain_seconds += waited
+                            if before is None and args.measure_exclusive_engine:
+                                before = status
                             thermal_seconds += pause()
                         started = perf_counter()
                         with ThreadPoolExecutor(max_workers=args.workers) as pool:
@@ -423,15 +454,20 @@ def main():
                              } if all(usage is not None for usage in usages) else None
                     work = None
                     if before is not None:
+                        after = None
+                        if pause is not None:
+                            after, waited = wait_for_drained_engine(snapshot, drain_log, group, 'after_group')
+                            drain_seconds += waited
                         for attempt in range(20):
                             if attempt:
                                 sleep(0.1)
-                            work = engine_work(before, snapshot(), total)
+                            work = engine_work(before, after if attempt == 0 and after is not None else snapshot(), total)
                             if work['locally_computed_tokens'] is not None or total is None:
                                 break
                     engine_batches[group] = {'batch_wall_seconds': elapsed, 'engine_work': work}
                     if pause is not None:
                         engine_batches[group]['thermal_wait_seconds'] = thermal_seconds
+                        engine_batches[group]['engine_drain_wait_seconds'] = drain_seconds
     freeze(args.output / 'summary.json', {key: {**summarize(cases), **engine_batches.get(key, {})}
                                         for key, cases in grouped.items()})
 

@@ -173,3 +173,69 @@ class CompactConsensusTest(unittest.TestCase):
             self.assertEqual(summary['known_engine_work'], 0)
             self.assertEqual(summary['engine_work']['locally_computed_prefill_tokens'], 216)
             self.assertEqual(summary['engine_work']['locally_computed_tokens'], 320)
+
+    def test_thermal_chunks_wait_for_both_engine_gauges_and_fail_closed(self):
+        for clears in (True, False):
+            with self.subTest(clears=clears), TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'public.jsonl').write_text(''.join(
+                    json.dumps({**ROW, 'id': str(i)}) + '\n' for i in range(2)), encoding='utf-8')
+                (root / 'references.jsonl').write_text(''.join(
+                    json.dumps({'dataset': 'finqa', 'id': str(i), 'gold': {'exe_ans': 12}}) + '\n'
+                    for i in range(2)), encoding='utf-8')
+                guard = root / 'guard.py'
+                guard.touch()
+                profile = root / 'profile.json'
+                profile.write_text('{}', encoding='utf-8')
+                output = root / 'run'
+                args = ['compact_consensus', '--panel', directory, '--output', str(output),
+                        '--model', 'student', '--base', 'http://127.0.0.1:8000/v1',
+                        '--serving-profile', str(profile), '--n', '1', '--workers', '4',
+                        '--measure-exclusive-engine', '--thermal-guard-script', str(guard)]
+                clock, dispatched = 0.0, 0
+
+                def advance(seconds):
+                    nonlocal clock
+                    clock += seconds
+
+                def fetch(request, **_):
+                    nonlocal dispatched
+                    if isinstance(request, Request):
+                        dispatched += 1
+                        response = {'model': 'student', 'choices': [choice(0, 12)],
+                                    'usage': {'prompt_tokens': 10, 'completion_tokens': 5, 'total_tokens': 15}}
+                        return BytesIO(json.dumps(response).encode())
+                    pending = (dispatched == 1 and (not clears or clock < 3)) or (dispatched == 2 and clock < 6)
+                    sample = metric_sample(10 * dispatched, 5 * dispatched)
+                    if pending:
+                        sample = sample.replace('num_requests_waiting{model_name="student"} 0',
+                                                'num_requests_waiting{model_name="student"} 2')
+                    return BytesIO(sample.encode())
+
+                with (patch.object(sys, 'argv', args), patch.dict(compact.THERMAL_DUTY, {'chunk_questions': 1}),
+                      patch.object(compact, 'thermal_chunk_guard', return_value=lambda: 0.0),
+                      patch.object(compact, 'perf_counter', side_effect=lambda: clock),
+                      patch.object(compact, 'sleep', side_effect=advance),
+                      patch.object(compact, 'urlopen', side_effect=fetch)):
+                    if clears:
+                        compact.main()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'running=0, waiting=2'):
+                            compact.main()
+                records = [json.loads(line) for line in (output / 'engine_drain.jsonl').read_text().splitlines()]
+                if clears:
+                    self.assertEqual(len(records), 3)
+                    self.assertEqual(dispatched, 2)
+                    summary = json.loads((output / 'summary.json').read_text())['finqa/n1']
+                    self.assertEqual(summary['batch_wall_seconds'], 0)
+                    self.assertEqual(summary['thermal_wait_seconds'], 0)
+                    self.assertEqual(summary['engine_drain_wait_seconds'], 6)
+                    self.assertEqual(summary['engine_work']['locally_computed_prefill_tokens'], 20)
+                    self.assertEqual(records[-1]['boundary'], 'after_group')
+                    self.assertEqual(records[-1]['status'], 'drained')
+                else:
+                    self.assertEqual(len(records), 2)
+                    self.assertEqual(dispatched, 1)
+                    self.assertEqual(records[-1]['status'], 'timeout')
+                    self.assertEqual(records[-1]['elapsed_seconds'], 45)
+                    self.assertFalse((output / 'summary.json').exists())
