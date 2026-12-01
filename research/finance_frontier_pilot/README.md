@@ -142,7 +142,7 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 对新增 1,000 题与旧题回放配成 1,000 对。每对的数据集及步数类型一致，474 对同来源，且旧题无重复。两臂同从 3,000 题适配器暖启动，共用 250 次更新、509 个微批次和 885,448 个填充后 tokens；实际监督为 26,914 对 26,922 tokens。新增与回放分别覆盖 923 和 879 个来源组。该对照隔开新增监督与更新步数，比较的是这两组训练材料的整体效果。GB10 在臂间冷却时生成两份载体并逐字节复验。TRAIN194 的冻结输入与两臂训练计划均通过实际 CPU 校验，训练等待 GPU 空闲。见 `training/scale_4000_v1/fixed_update_extension_v1/manifest.json`，评测分支 `research/finance-fixed-update-serving`（`3944aaf1`）。
 
-12 月 1 日，匹配续训已在 GB10 等待 FinQA 128／TAT-QA 96 的完整八臂边界。两臂及 TRAIN194 的单答、四采样评估依次使用同一台设备，保留冷却门槛；完成并恢复 27B 后，从已验收偏移接续原正式对照。训练与评测的 CPU 前置检查均通过，尚无该组模型结果。见同目录 `matched_appointment_00005.log`，评测入口为 `research/finance-fixed-update-serving`（`61812b2e`）。
+12 月 1 日，匹配续训通过 CPU 检查，原定在 FinQA 128／TAT-QA 96 的完整八臂边界开始。前一批在该边界到来前因温控中止，续训与 TRAIN194 的单答、四采样评估均未启动。见同目录 `matched_appointment_00005.log`，评测入口为 `research/finance-fixed-update-serving`（`61812b2e`）。
 
 4,000 题训前入口 `training/scale_4000_v1/run.sh --check` 已验收。`research/finance-scale-adapter`（`2965f58f`）的原生 `--scale-adapter` 已在 GB10 的隔离工作树就位，在获取 GPU 前核对扩容训练回执、固定数据与实际权重。`training/scale_4000_v1/compare_n4.py` 用历史回执验证了七个 TRAIN194 分组的原生评分。普通监督臂在困难 TAT-QA 上的提升已触发备选的退出条件，此轮未启动 4,000 题训练。见 `training/scale_4000_v1/handoff.status.json`。
 
@@ -225,6 +225,10 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 12 月 1 日 15:19，TAT-QA 第三块八臂通过验收，两库分别覆盖 FinQA 96/1,147、TAT-QA 96/718。第三块采集期间的 886 次归属检查未观测到外部 CUDA 计算。TAT-QA 96 道共同计费题上，紧凑级联与 DeepSeek 直跑分别为 82／84 道严格可执行正确、104,084／135,841 tokens、9.17／70.77 秒每题。准确率差为 −2.08 pp，边际 97.5% 配对区间为 [−8.16, 3.26] pp。最准确的 Qwen→DeepSeek 为 86 道、265,362 tokens、212.56 秒每题。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both96_pareto{.tsv,_paired.tsv,.pdf,.png}`。
 
 用两库各 96 道已验收题复放一致性门控与 Risk。等接管数时，FinQA 正确数为 73／74（各接管 20 次），TAT-QA 为 82／83（各接管 8 次）。采用共同 token 上限后，TAT-QA 均为 83/96，一致性门控用 102,343 tokens、Risk 用 103,376 tokens。FinQA 结果仍为 73／74。Risk 复算共用实测教师回执，新增推理为零。逐题复算显示，两库各有 4 道相对 DeepSeek 直跑的负例，均为四个本地候选全错且未接管。TRAIN 温度对照结束后，正式队列 `attempts/00005` 从 96／96 沿原配置接续。见 GB10 `accepted_both96_risk.json`、`accepted_both96_error_path.json` 与 `attempts/00004/sampling_handoff.json`。
+
+12 月 1 日 17:12，FinQA 第四块在 CAR 首轮运行时，机内热点从 48.8°C 的放行读数升至 88.2／88.7°C，温控停止任务。GPU 为 68.0°C，未读到热降频。该块未落盘逐题调用回执或完成结果，正式验收仍为 FinQA 96／TAT-QA 96。记录见 `attempts/00005/` 与 `thermal_hold.json`。另以独立命名空间通过四槽版本的 CPU 预检，待验证实际热表现。六槽、四槽的墙时各自报告。
+
+原 27B 模型在冷却后恢复可用。17:32，无 LoRA 的独立因果对照开始入场前冷却，先行采集两库全量的原生贪心短答。保留配对题序、提示、80-token 上限和评分，继续使用每批 32 题的冷却规则。六槽热停记录保留。见 `serving/queued_native_base_control_thermal_v2/{status,run_after_a00005_hold.sh}`。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
