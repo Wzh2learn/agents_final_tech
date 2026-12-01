@@ -178,7 +178,7 @@ TAT-QA 首批 32 道题中，紧凑级联和 Qwen→DeepSeek 同为 30/32，分�
 
 复核同配置两次 FinQA 首块的 32 题调用回执。紧凑模型的四条原始候选在 31 题逐条一致，选出的终值及尺度在 32 题一致，接管两次均选中同样的 7 题。DeepSeek 直跑两次都正常返回 32 题，用户提示完全相同，线上的系统提示仅工作目录不同。可见文本完全相同 14 题，输入均为 41,741 tokens，输出为 13,564／13,867 tokens。两次 OpenCode 调用墙时中位数为 7.00／6.49 秒。该复核只使用调用回执。见 `joint_full_timing_finqa_uniform_steady_k6_control_v2/shards/{00000,00001}/calls/`。
 
-11 月 28 日停止长时计时并记录降温。Dell GB10 机内热点／GPU／SSD 由 83.5／78.0／68.8°C 降至 50.8／48.0／48.9°C。GB10 的 `~/wzh/thermal/samples.jsonl` 每 15 秒采样。受保护计时使用独立目录，在策略之间按温度或约 45 分钟工作间隔进入至少 15 分钟冷却，连续 3 分钟满足 75／70／65°C 才放行。持续越过 88／85／80°C、出现 GPU 热降频或关键读数持续缺失时，停止本实验。冷却时间与逐题墙时分列。[温度守卫](../../scripts/graph/gb10_thermal_guard.py)另存原始读数。
+11 月 28 日停止长时计时并记录降温。Dell GB10 机内热点／GPU／SSD 由 83.5／78.0／68.8°C 降至 50.8／48.0／48.9°C。GB10 的 `~/wzh/thermal/samples.jsonl` 每 15 秒采样，12 月 1 日启用用户服务 `gb10-thermal-monitor.service` 管理开机和异常退出后的恢复。受保护计时在策略之间按温度或约 45 分钟工作间隔进入至少 15 分钟冷却，连续 3 分钟满足 75／70／65°C 才放行。持续越过 88／85／80°C、出现 GPU 热降频或关键读数持续缺失时，停止本实验。冷却时间与逐题墙时分列。[温度守卫](../../scripts/graph/gb10_thermal_guard.py)另存原始读数。
 
 当前队列为 `serving/queued_joint_timing_uniform_thermal_v4/`，官方结果写入 `joint_full_timing_{finqa,tatqa}_uniform_steady_k6_control_thermal_v4`。与停机前版本逐项核对官方题序、八臂、六槽并发、模型、门控及编译口径。FinQA 首块等待约 904 秒后放行。无 LoRA 原版 ODA 对照改由 `serving/queued_native_base_control_thermal_v2/` 等待两库完整验收和冷却后执行。
 
@@ -215,6 +215,10 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 在 FinQA 96／TAT-QA 64 的已验收回执上，按相同接管数比较一致性门控／Risk，分别为 73／74 和 53／54 道正确。同 token 上限下分别为 73／74 和 54／54，一致性门控分别少用 5,126 和 1,245 tokens。复算先逐题复现原生执行的一致性门控，Risk 的准确率和用量复用教师回执。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa96_tatqa64_risk.json`。
 
 同日 TAT-QA 第三块冷却期间发现另一项 CUDA 作业，其 GPU SM 利用率约为 28%。本实验退出并恢复 27B 服务。未验收的 32 题保留原始回执，已验收分母保持 FinQA 96、TAT-QA 64。空闲 5 分钟并完成原定冷却后，接续任务于 11:52 在新分片 `00003` 从 TAT-QA 第 65 题开始计时，首条回执和用量已核对。外围进程监测按容器和进程归属区分本实验与外部 CUDA 作业，独立于冻结计时器。见原队列 `attempts/00003/external_compute_stop.json`、`attempts/00004/` 及 `foreign_cuda_a00004.jsonl`。
+
+12 月 1 日 15:19，TAT-QA 第三块八臂通过验收，两库分别覆盖 FinQA 96/1,147、TAT-QA 96/718。第三块采集期间的 886 次归属检查未观测到外部 CUDA 计算。TAT-QA 96 道共同计费题上，紧凑级联与 DeepSeek 直跑分别为 82／84 道严格可执行正确、104,084／135,841 tokens、9.17／70.77 秒每题。准确率差为 −2.08 pp，边际 97.5% 配对区间为 [−8.16, 3.26] pp。最准确的 Qwen→DeepSeek 为 86 道、265,362 tokens、212.56 秒每题。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both96_pareto{.tsv,_paired.tsv,.pdf,.png}`。
+
+用两库各 96 道已验收题复放一致性门控与 Risk。等接管数时，FinQA 正确数为 73／74（各接管 20 次），TAT-QA 为 82／83（各接管 8 次）。采用共同 token 上限后，TAT-QA 均为 83/96，一致性门控用 102,343 tokens、Risk 用 103,376 tokens。FinQA 结果仍为 73／74。Risk 复算共用实测教师回执，新增推理为零。正式队列在 96／96 偏移完成保存，按预先安排的独立 TRAIN 温度对照完成后接续。见 GB10 `accepted_both96_risk.json` 与 `attempts/00004/sampling_handoff.json`。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
