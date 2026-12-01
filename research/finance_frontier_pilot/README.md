@@ -150,6 +150,8 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 22:41 重新排入匹配续训。新入口等待无 LoRA v4 的 1,865 道完整配对、服务请求数对账和 27B 恢复，再单独执行两臂原定的 250 次更新及 TRAIN194 的 n=1/4。沿用原有温控、训练和评分约束。两个评测使用同一独立端口，完整验收各需 388 条模型回执与服务请求对齐。原六槽计时数据保持封存。见 `training/scale_4000_v1/fixed_update_extension_v1/matched_after_native_v1/` 和 `research/finance-fixed-update-serving`（`234590c3`）。交接等待调度锁释放，第二个评测臂先冷却再检查准入。四槽评测每组前后核对引擎是否排空及生成用量，最多等待 45 秒，等待单列。已通过 GB10 的 9 项测试和真实数据启动前核对。
 
+12 月 2 日，两库无 LoRA 对照通过 1,865／1,865 个原生请求对账，原 27B 服务恢复。匹配续训首臂在第 21 次更新后因机内热点 88.4°C、90.1°C 连续两次超限终止，无适配器产出，失败时可用内存约 116 GiB。失败回执完整保留。恢复队列在零更新处沿用同一暖启动权重、数据、更新顺序与硬停界限。优化器步间先等待 GPU 排空，按原准入温度在进程内冷却，保留优化器状态，主动训练时间与冷却单列。`91a7e23e` 的 GB10 五项测试、CPU AdamW 对照及两臂真实数据预检均通过；恢复队列已运行，等待温度和 GPU 空闲。见 `fixed_update_extension_v1/thermal_attempt_00001/` 与 `matched_after_native_v1/recovery_protocol.json`。
+
 4,000 题训前入口 `training/scale_4000_v1/run.sh --check` 已验收。`research/finance-scale-adapter`（`2965f58f`）的原生 `--scale-adapter` 已在 GB10 的隔离工作树就位，在获取 GPU 前核对扩容训练回执、固定数据与实际权重。`training/scale_4000_v1/compare_n4.py` 用历史回执验证了七个 TRAIN194 分组的原生评分。普通监督臂在困难 TAT-QA 上的提升已触发备选的退出条件，此轮未启动 4,000 题训练。见 `training/scale_4000_v1/handoff.status.json`。
 
 同一旧门控用于早期难例续训适配器，在 112 道同题 TRAIN 复放中，FinQA 接管从 2/16 变为 6/16，TAT-QA 从 9/96 变为 17/96，两库本地各仅多答对 1 道。预留的 TRAIN128 与原 3,000 题、偏好 256 题和 TRAIN194 均无来源交集，可按名义 20% 为选定的适配器新定阈值。分支 `67ffe58e` 接通重新定阈值后的偏好适配器计时，并让实时和离线复算共用同一选答函数。用 1,865 道归档回执验证，默认选答复现 FinQA 866、TAT-QA 618，统一置信度选答复现 867、621，门控的逐题接管列表完全一致。见 `analysis/compact_answer_confidence_train_v1/gate_shift_replay.json` 和 `serving/queued_semantic_joint_preference_v1/calibrate_selected.sh`。
