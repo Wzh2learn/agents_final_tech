@@ -26,6 +26,8 @@ from table_scope_replay import representation
 
 
 SAMPLE_COUNTS = (1, 4, 8)
+ENGINE_DRAIN_TIMEOUT_SECONDS = 45.0
+ENGINE_DRAIN_POLL_SECONDS = 0.5
 COMPACT_SYSTEM = 'Answer the provided task using the supplied evidence.'
 OPERAND_PLAN_INSTRUCTION = (
     '\nFirst write Plan: with up to two operand sources in order: Trow,col (table), '
@@ -267,6 +269,44 @@ def summarize(cases):
             'p95_route_wall_seconds': elapsed[math.ceil(0.95 * n) - 1]}
 
 
+def wait_for_drained_engine(snapshot, log, group, boundary, *, before=None, usage=None):
+    """Wait outside inference timing for idle gauges and any required completion count."""
+    started = perf_counter()
+    counts = dict(running=None, waiting=None)
+    expected = usage['completion_tokens'] if usage is not None else None
+    observed, last_error = None, None
+    attempts, drained = 0, False
+    while (remaining := ENGINE_DRAIN_TIMEOUT_SECONDS - (perf_counter() - started)) > 0:
+        attempts += 1
+        try:
+            status = snapshot(min(remaining, 2.0))
+        except (OSError, ValueError) as error:
+            last_error = type(error).__name__
+        else:
+            counts = {key: status.get(key) for key in counts}
+            last_error = None
+            if before is not None:
+                observed = engine_work(before, status, usage)['counter_deltas'].get('generated_tokens')
+            if (all(value == 0 for value in counts.values()) and (expected is None or observed == expected)
+                    and perf_counter() - started <= ENGINE_DRAIN_TIMEOUT_SECONDS):
+                drained = True
+                break
+        remaining = ENGINE_DRAIN_TIMEOUT_SECONDS - (perf_counter() - started)
+        if remaining > 0:
+            sleep(min(ENGINE_DRAIN_POLL_SECONDS, remaining))
+    elapsed = perf_counter() - started
+    with log.open('a', encoding='utf-8') as stream:
+        print(json.dumps({'group': group, 'boundary': boundary, 'status': 'drained' if drained else 'timeout',
+                          'elapsed_seconds': elapsed, 'attempts': attempts, **counts,
+                          'expected_completion_tokens': expected, 'observed_completion_tokens': observed,
+                          'last_metrics_error': last_error}, allow_nan=False), file=stream)
+    if not drained:
+        raise RuntimeError(f'Native engine did not reconcile within {ENGINE_DRAIN_TIMEOUT_SECONDS:g}s '
+                           f'(running={counts["running"]}, waiting={counts["waiting"]}, '
+                           f'completion tokens {observed}/{expected}, last metrics error={last_error})')
+    return status, elapsed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--panel', required=True, type=Path)
@@ -325,12 +365,15 @@ def main():
                     score=grade_choices(row, case['decision'], gold[key], args.metric_dir))
         return case
 
-    def snapshot():
-        with urlopen(local_endpoint(args.base).removesuffix('/v1') + '/metrics', timeout=args.timeout) as stream:
+    def snapshot(timeout=None):
+        timeout = args.timeout if timeout is None else min(timeout, args.timeout)
+        with urlopen(local_endpoint(args.base).removesuffix('/v1') + '/metrics', timeout=timeout) as stream:
             return metrics_snapshot(stream.read().decode('utf-8'))
 
     grouped = {}
     engine_batches = {}
+    bounded_drain = args.workers == 4 and args.measure_exclusive_engine
+    drain_log = args.output / 'engine_drain.jsonl'
     with (args.output / 'cases.jsonl').open('x', encoding='utf-8') as stream:
         def record(case):
             print(json.dumps(case, ensure_ascii=False, allow_nan=False), file=stream, flush=True)
@@ -348,7 +391,10 @@ def main():
             for dataset in sorted({row['dataset'] for row in public}):
                 for n in args.n:
                     group = f'{dataset}/n{n}'
-                    before = snapshot() if args.measure_exclusive_engine else None
+                    if bounded_drain:
+                        before, drain_wait = wait_for_drained_engine(snapshot, drain_log, group, 'before_group')
+                    else:
+                        before = snapshot() if args.measure_exclusive_engine else None
                     if before is not None and any(before.get(key) != 0 for key in ('running', 'waiting')):
                         raise RuntimeError('exclusive engine measurement requires an idle service')
                     started = perf_counter()
@@ -361,7 +407,12 @@ def main():
                     total = {'completion_tokens': sum(usage['completion_tokens'] for usage in usages)
                              } if all(usage is not None for usage in usages) else None
                     work = None
-                    if before is not None:
+                    if bounded_drain:
+                        after, waited = wait_for_drained_engine(snapshot, drain_log, group, 'after_group',
+                                                                before=before, usage=total)
+                        drain_wait += waited
+                        work = engine_work(before, after, total)
+                    elif before is not None:
                         for attempt in range(20):
                             if attempt:
                                 sleep(0.1)
@@ -369,6 +420,8 @@ def main():
                             if work['locally_computed_tokens'] is not None or total is None:
                                 break
                     engine_batches[group] = {'batch_wall_seconds': elapsed, 'engine_work': work}
+                    if bounded_drain:
+                        engine_batches[group]['engine_drain_wait_seconds'] = drain_wait
     freeze(args.output / 'summary.json', {key: {**summarize(cases), **engine_batches.get(key, {})}
                                         for key, cases in grouped.items()})
 

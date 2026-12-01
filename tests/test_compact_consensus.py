@@ -173,3 +173,62 @@ class CompactConsensusTest(unittest.TestCase):
             self.assertEqual(summary['known_engine_work'], 0)
             self.assertEqual(summary['engine_work']['locally_computed_prefill_tokens'], 216)
             self.assertEqual(summary['engine_work']['locally_computed_tokens'], 320)
+
+    def test_four_worker_engine_measurement_waits_for_idle_and_completion(self):
+        for clears in (True, False):
+            with self.subTest(clears=clears), TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'public.jsonl').write_text(json.dumps(ROW) + '\n', encoding='utf-8')
+                (root / 'references.jsonl').write_text(json.dumps({
+                    'dataset': 'finqa', 'id': ROW['id'], 'gold': {'exe_ans': 12}}) + '\n', encoding='utf-8')
+                profile = root / 'profile.json'
+                profile.write_text('{}', encoding='utf-8')
+                output = root / 'run'
+                args = ['compact_consensus', '--panel', directory, '--output', str(output),
+                        '--model', 'student', '--base', 'http://127.0.0.1:8000/v1',
+                        '--serving-profile', str(profile), '--n', '1', '4', '--workers', '4',
+                        '--measure-exclusive-engine']
+                clock = 0.0
+                posts = []
+
+                def advance(seconds):
+                    nonlocal clock
+                    clock += seconds
+
+                def fetch(request, **_):
+                    if isinstance(request, Request):
+                        n = json.loads(request.data)['n']
+                        posts.append((n, clock))
+                        completion = 5 * n
+                        response = {'model': 'student', 'choices': [choice(i, 12) for i in range(n)],
+                                    'usage': {'prompt_tokens': 10, 'completion_tokens': completion,
+                                              'total_tokens': 10 + completion}}
+                        return BytesIO(json.dumps(response).encode())
+                    generation = 0 if clock < 6 else sum(5 * n for n, _ in posts)
+                    sample = metric_sample(10 * len(posts), generation)
+                    if not posts and (not clears or clock < 3):
+                        sample = sample.replace('num_requests_waiting{model_name="student"} 0',
+                                                'num_requests_waiting{model_name="student"} 2')
+                    return BytesIO(sample.encode())
+
+                with (patch.object(sys, 'argv', args), patch.object(compact, 'perf_counter', side_effect=lambda: clock),
+                      patch.object(compact, 'sleep', side_effect=advance),
+                      patch.object(compact, 'urlopen', side_effect=fetch)):
+                    if clears:
+                        compact.main()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'running=0, waiting=2'):
+                            compact.main()
+                records = [json.loads(line) for line in (output / 'engine_drain.jsonl').read_text().splitlines()]
+                if clears:
+                    self.assertEqual(posts, [(1, 3.0), (4, 6.0)])
+                    summary = json.loads((output / 'summary.json').read_text())['finqa/n1']
+                    self.assertEqual(summary['batch_wall_seconds'], 0)
+                    self.assertEqual(summary['engine_drain_wait_seconds'], 6)
+                    self.assertEqual(summary['engine_work']['locally_computed_prefill_tokens'], 10)
+                    self.assertEqual(records[1]['observed_completion_tokens'], 5)
+                else:
+                    self.assertFalse(posts)
+                    self.assertEqual(records[-1]['status'], 'timeout')
+                    self.assertEqual(records[-1]['elapsed_seconds'], 45)
+                    self.assertFalse((output / 'summary.json').exists())
