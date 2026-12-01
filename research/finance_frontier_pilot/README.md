@@ -52,6 +52,8 @@
 
 固定同一门控，在这 240 道 TRAIN 题上对比答案段 token 均值及去单个最低值后取均值。独立 112 题分别为 96、92，对照 max-min 为 96。未接管的 204 题中，175 题有正确候选，max-min 全部选中；两个均值规则净变化为 0、−2。沿用 max-min，后续配对训练检验正确候选覆盖。见 `analysis/compact_answer_confidence_train_v1/RESULT.json`。
 
+按每个候选最低 token 对数概率的指数加权，把同一执行结果的票权相加。与现有 max-min 重排相比，原适配器的 TRAIN 校准 128 题为 94 对 94，独立 112 题为 94 对 96。普通续训适配器的校准 128 题为 98 对 99，独立 194 题为 134 对 136，两道错改均在 TAT-QA 困难组。复算逐候选复现原评分，零新增调用。沿用 max-min。见 GB10 `analysis/compare_sample_counts_v1/confidence_weighted_vote_train.{py,json}`。
+
 重排后剩余的独立 TRAIN 错题中，FinQA 6/6 和 TAT-QA 9/10 都没有正确候选。另用原适配器首答处理 380 道互斥来源的 TAT-QA TRAIN 题（300 道多步）。329 题正确，378 题可执行，得到 49 道可执行错题。加入两库各 49 道按步数匹配的回放后续训 37 步，训练用时 269 秒，校内调用为零。独立 112 题复测中，FinQA 贪心和四采样分别持平于 11/16 和 10/16。TAT-QA 贪心持平于 86/96，四个候选中至少一个正确的题从 87→89/96，增量全为单步题，多数投票从 82 降至 80/96（R1/H3）。沿用原适配器。见 `training/hard_adapt_v1/`、`serving/queued_hard_recheck_v1/paired_report.json`。
 
 复用历史强基线逐题配对。FinQA 的重排级联较历史编译版 Cascade Routing 867 对 806，约 +5.32 pp [2.70, 7.79]，共同计费 1,138 题用量为 2.19M 对 6.36M。TAT-QA 较历史 DeepSeek 直跑 621 对 598，约 +3.20 pp [0.41, 5.89]，共同计费 717 题用量为 0.832M 对 0.988M。最强固定 Qwen→DeepSeek 为 626，TAT-QA 仍少 5 题 [−3.22, 1.91] pp，同题用量为 0.833M 对 2.04M。见 `analysis/fresh_vs_archives_v1/report.json`。这些逐题比较基于已完成的准确率与用量回执，统一在线墙时单独验收。
@@ -209,6 +211,8 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 对两库各 64 道已验收题的原生调用做耗时分解。FinQA／TAT-QA 的本地四采样请求平均为 8.56／8.21 秒；其后校验、编译执行和投票平均为 1.6／1.2 毫秒。按全部题计，校内教师 OpenCode 调用窗口平均为 3.53／0.92 秒，未单列的其余墙时为 8.11／0.04 秒。FinQA 接管 15 题、采纳 13 题，TAT-QA 接管并采纳 5 题。其余墙时合计包含等待校内调用串行锁、准备和收尾等开销，分别计时的记录不足以进一步归因。紧凑级联／DeepSeek 直跑两块并发批次的实际计时合计在 FinQA 为 267.38／601.04 秒，在 TAT-QA 为 138.34／540.13 秒。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both64_latency_breakdown.{py,json}`。
 
 12 月 1 日，八臂正式验收增至 FinQA 96/1,147、TAT-QA 64/718，完整计费同题分别为 95、64 道。FinQA 同题中，紧凑级联／DeepSeek 直跑为 73／70 道正确可执行、174,878／183,451 tokens、16.33／59.81 秒每题。紧凑级联的三轴点估计优于其余七法。相对 DeepSeek 直跑为 R7/H4，边际 97.5% 配对区间为准确率差 [−4.40, 10.99] pp、每题用量差 [−347.99, 161.83] tokens、每题墙时差 [−60.91, −31.71] 秒。TAT-QA 紧凑级联仍是用量最少、平均耗时最低的点，准确率低于三种强模型策略。图表已更新，仍为部分官方题。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa96_tatqa64_pareto{.tsv,_paired.tsv,.pdf,.png}`。
+
+在 FinQA 96／TAT-QA 64 的已验收回执上，按相同接管数比较一致性门控／Risk，分别为 73／74 和 53／54 道正确。同 token 上限下分别为 73／74 和 54／54，一致性门控分别少用 5,126 和 1,245 tokens。复算先逐题复现原生执行的一致性门控，Risk 的准确率和用量复用教师回执。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa96_tatqa64_risk.json`。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
