@@ -208,6 +208,8 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 
 对两库各 64 道已验收题的原生调用做耗时分解。FinQA／TAT-QA 的本地四采样请求平均为 8.56／8.21 秒；其后校验、编译执行和投票平均为 1.6／1.2 毫秒。按全部题计，校内教师 OpenCode 调用窗口平均为 3.53／0.92 秒，未单列的其余墙时为 8.11／0.04 秒。FinQA 接管 15 题、采纳 13 题，TAT-QA 接管并采纳 5 题。其余墙时合计包含等待校内调用串行锁、准备和收尾等开销，分别计时的记录不足以进一步归因。紧凑级联／DeepSeek 直跑两块并发批次的实际计时合计在 FinQA 为 267.38／601.04 秒，在 TAT-QA 为 138.34／540.13 秒。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both64_latency_breakdown.{py,json}`。
 
+12 月 1 日，八臂正式验收增至 FinQA 96/1,147、TAT-QA 64/718，完整计费同题分别为 95、64 道。FinQA 同题中，紧凑级联／DeepSeek 直跑为 73／70 道正确可执行、174,878／183,451 tokens、16.33／59.81 秒每题。紧凑级联的三轴点估计优于其余七法。相对 DeepSeek 直跑为 R7/H4，边际 97.5% 配对区间为准确率差 [−4.40, 10.99] pp、每题用量差 [−347.99, 161.83] tokens、每题墙时差 [−60.91, −31.71] 秒。TAT-QA 紧凑级联仍是用量最少、平均耗时最低的点，准确率低于三种强模型策略。图表已更新，仍为部分官方题。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa96_tatqa64_pareto{.tsv,_paired.tsv,.pdf,.png}`。
+
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
