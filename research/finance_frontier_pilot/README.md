@@ -214,7 +214,7 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 
 在 FinQA 96／TAT-QA 64 的已验收回执上，按相同接管数比较一致性门控／Risk，分别为 73／74 和 53／54 道正确。同 token 上限下分别为 73／74 和 54／54，一致性门控分别少用 5,126 和 1,245 tokens。复算先逐题复现原生执行的一致性门控，Risk 的准确率和用量复用教师回执。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_finqa96_tatqa64_risk.json`。
 
-同日 TAT-QA 第三块冷却期间发现另一项 CUDA 作业占用约 28% 的 GPU 计算资源。已停止本实验计时并恢复 27B 服务。未验收的 32 题保留原始回执，接续从 TAT-QA 第 65 题开始。已验收分母保持 FinQA 96、TAT-QA 64。当前等待其他 CUDA 作业退出且本地服务连续空闲 5 分钟，再按原温控和六槽设置启动。见原队列 `attempts/00003/external_compute_stop.json` 和 `resume_when_cuda_idle_after_a00003.log`。
+同日 TAT-QA 第三块冷却期间发现另一项 CUDA 作业，其 GPU SM 利用率约为 28%。本实验退出并恢复 27B 服务。未验收的 32 题保留原始回执，已验收分母保持 FinQA 96、TAT-QA 64。空闲 5 分钟并完成原定冷却后，接续任务于 11:52 在新分片 `00003` 从 TAT-QA 第 65 题开始计时，首条回执和用量已核对。外围进程监测按容器和进程归属区分本实验与外部 CUDA 作业，独立于冻结计时器。见原队列 `attempts/00003/external_compute_stop.json`、`attempts/00004/` 及 `foreign_cuda_a00004.jsonl`。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
