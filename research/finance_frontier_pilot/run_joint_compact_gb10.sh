@@ -86,7 +86,16 @@ metric="$HOME/wzh/research_evidence/agent_learning_20261030/tools/tatqa/870accc4
 out="$study/serving/$label"
 image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
 alias=oda-compact-joint
-base=http://127.0.0.1:18157/v1
+compact_port=18157
+if [[ -v FINANCE_FIXED_UPDATE_LOOPBACK_PORT ]]; then
+    compact_port=$FINANCE_FIXED_UPDATE_LOOPBACK_PORT
+    if [[ -z $fixed_arm || ! $compact_port =~ ^[1-9][0-9]{0,4}$ ]] ||
+            ((compact_port > 65535 || compact_port == 18157)); then
+        echo 'FINANCE_FIXED_UPDATE_LOOPBACK_PORT requires a free non-18157 port and --fixed-update-adapter.' >&2
+        exit 2
+    fi
+fi
+base="http://127.0.0.1:$compact_port/v1"
 export PYTHONPATH="$driver:$repo:$repo/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 joint_timing_batches() (
@@ -271,6 +280,20 @@ teacher=$(docker inspect --format '{{.Id}}' research-qwen27b-current)
 metrics=$(curl -fsS --max-time 8 http://127.0.0.1:8006/metrics)
 awk '/^vllm:num_requests_(running|waiting)\{/{n++; if ($NF!=0) live++} END {exit (n<2 || live)}' <<<"$metrics"
 docker image inspect "$image" >/dev/null
+if [[ $compact_port != 18157 ]]; then
+    "$python" -B - "$compact_port" <<'PY_PORT_CHECK'
+import socket
+import sys
+
+port = int(sys.argv[1])
+with socket.socket() as listener:
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        listener.bind(('127.0.0.1', port))
+    except OSError as error:
+        raise SystemExit(f'Cannot bind fixed-update loopback port {port}: {error}')
+PY_PORT_CHECK
+fi
 mkdir -p "$study/serving"
 mkdir "$out"
 mkdir "$out/restore_teacher"
@@ -346,7 +369,7 @@ launched=1
 cid=$(docker run -d --name "$compact_name" --pull never --network host --ipc host \
     --device nvidia.com/gpu=all -v "$model:/models/oda:ro" -v "$adapter:/adapters/joint:ro" \
     -v "$HOME/wzh/vllm_cache:/root/.cache/vllm" -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
-    "$image" vllm serve /models/oda --host 127.0.0.1 --port 18157 --served-model-name oda-fin-rl-8b \
+    "$image" vllm serve /models/oda --host 127.0.0.1 --port "$compact_port" --served-model-name oda-fin-rl-8b \
     --dtype bfloat16 --gpu-memory-utilization 0.23 --kv-cache-memory 5368709120 --max-model-len 16384 \
     --max-num-seqs 12 --max-num-batched-tokens 12288 --enable-prefix-caching --enforce-eager --reasoning-parser qwen3 \
     --enable-lora --max-lora-rank 8 --lora-dtype bfloat16 --max-loras 1 --max-cpu-loras 1 \
