@@ -54,6 +54,10 @@
 
 按每个候选最低 token 对数概率的指数加权，把同一执行结果的票权相加。与现有 max-min 重排相比，原适配器的 TRAIN 校准 128 题为 94 对 94，独立 112 题为 94 对 96。普通续训适配器的校准 128 题为 98 对 99，独立 194 题为 134 对 136，两道错改均在 TAT-QA 困难组。复算逐候选复现原评分，零新增调用。沿用 max-min。见 GB10 `analysis/compare_sample_counts_v1/confidence_weighted_vote_train.{py,json}`。
 
+冻结普通续训适配器和四采样选答，独立 TRAIN112 各以 0.60 和 0.30 实测 112 次本地请求。降至 0.30 时，FinQA／TAT-QA 正确数分别持平于 11/16、86/96（R0/H0）。正确候选覆盖从 12→11、89→87，四个候选一致且都错从 3→4、6→8。两档物理预填充均为 108,800 tokens，逻辑总用量为 118,644／118,464 tokens，校内调用为零。沿用 0.60。回执位于 `serving/compact_lower_temperature_train_pair_v1/`，判分复算见 GB10 `analysis/compare_sample_counts_v1/lower_temperature_train_pair_report.json` 和分支 `research/finance-fixed-update-serving`（`a82b2d5f`）。
+
+在 TRAIN194 原生回执中，给相同的四个普通续训候选分别补一个同模型或 DPO 适配器的贪心候选。TAT-QA 困难组的正确候选覆盖三者均为 61/98，两种补选的输入与输出用量各自相同。全组覆盖为 146／147／146，唯一增量来自同模型补出的新 FinQA 算式。最低 token 置信度直接比较时，DPO 补选较四采样救回 1 题、错改 3 题。当前不增加这次调用。见 GB10 `analysis/semantic_joint_preference_run_v1/adapter_diversity_replay/`。
+
 重排后剩余的独立 TRAIN 错题中，FinQA 6/6 和 TAT-QA 9/10 都没有正确候选。另用原适配器首答处理 380 道互斥来源的 TAT-QA TRAIN 题（300 道多步）。329 题正确，378 题可执行，得到 49 道可执行错题。加入两库各 49 道按步数匹配的回放后续训 37 步，训练用时 269 秒，校内调用为零。独立 112 题复测中，FinQA 贪心和四采样分别持平于 11/16 和 10/16。TAT-QA 贪心持平于 86/96，四个候选中至少一个正确的题从 87→89/96，增量全为单步题，多数投票从 82 降至 80/96（R1/H3）。沿用原适配器。见 `training/hard_adapt_v1/`、`serving/queued_hard_recheck_v1/paired_report.json`。
 
 复用历史强基线逐题配对。FinQA 的重排级联较历史编译版 Cascade Routing 867 对 806，约 +5.32 pp [2.70, 7.79]，共同计费 1,138 题用量为 2.19M 对 6.36M。TAT-QA 较历史 DeepSeek 直跑 621 对 598，约 +3.20 pp [0.41, 5.89]，共同计费 717 题用量为 0.832M 对 0.988M。最强固定 Qwen→DeepSeek 为 626，TAT-QA 仍少 5 题 [−3.22, 1.91] pp，同题用量为 0.833M 对 2.04M。见 `analysis/fresh_vs_archives_v1/report.json`。这些逐题比较基于已完成的准确率与用量回执，统一在线墙时单独验收。
@@ -218,7 +222,7 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 
 12 月 1 日 15:19，TAT-QA 第三块八臂通过验收，两库分别覆盖 FinQA 96/1,147、TAT-QA 96/718。第三块采集期间的 886 次归属检查未观测到外部 CUDA 计算。TAT-QA 96 道共同计费题上，紧凑级联与 DeepSeek 直跑分别为 82／84 道严格可执行正确、104,084／135,841 tokens、9.17／70.77 秒每题。准确率差为 −2.08 pp，边际 97.5% 配对区间为 [−8.16, 3.26] pp。最准确的 Qwen→DeepSeek 为 86 道、265,362 tokens、212.56 秒每题。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both96_pareto{.tsv,_paired.tsv,.pdf,.png}`。
 
-用两库各 96 道已验收题复放一致性门控与 Risk。等接管数时，FinQA 正确数为 73／74（各接管 20 次），TAT-QA 为 82／83（各接管 8 次）。采用共同 token 上限后，TAT-QA 均为 83/96，一致性门控用 102,343 tokens、Risk 用 103,376 tokens。FinQA 结果仍为 73／74。Risk 复算共用实测教师回执，新增推理为零。正式队列在 96／96 偏移完成保存，按预先安排的独立 TRAIN 温度对照完成后接续。见 GB10 `accepted_both96_risk.json` 与 `attempts/00004/sampling_handoff.json`。
+用两库各 96 道已验收题复放一致性门控与 Risk。等接管数时，FinQA 正确数为 73／74（各接管 20 次），TAT-QA 为 82／83（各接管 8 次）。采用共同 token 上限后，TAT-QA 均为 83/96，一致性门控用 102,343 tokens、Risk 用 103,376 tokens。FinQA 结果仍为 73／74。Risk 复算共用实测教师回执，新增推理为零。逐题复算显示，两库各有 4 道相对 DeepSeek 直跑的负例，均为四个本地候选全错且未接管。TRAIN 温度对照结束后，正式队列 `attempts/00005` 从 96／96 沿原配置接续。见 GB10 `accepted_both96_risk.json`、`accepted_both96_error_path.json` 与 `attempts/00004/sampling_handoff.json`。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
