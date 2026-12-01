@@ -148,7 +148,7 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 12 月 1 日，匹配续训通过 CPU 检查，原定在 FinQA 128／TAT-QA 96 的完整八臂边界开始。前一批在该边界到来前因温控中止，续训与 TRAIN194 的单答、四采样评估均未启动。见同目录 `matched_appointment_00005.log`，评测入口为 `research/finance-fixed-update-serving`（`61812b2e`）。
 
-22:41 重新排入匹配续训。新入口等待无 LoRA v4 的 1,865 道完整配对、服务请求数对账和 27B 恢复，再单独执行两臂原定的 250 次更新及 TRAIN194 的 n=1/4。沿用原有温控、训练和评分约束。两个评测使用同一独立端口，完整验收各需 388 条模型回执与服务请求对齐。原六槽计时数据保持封存。见 `training/scale_4000_v1/fixed_update_extension_v1/matched_after_native_v1/` 和 `research/finance-fixed-update-serving`（`a4a26ff7`）。
+22:41 重新排入匹配续训。新入口等待无 LoRA v4 的 1,865 道完整配对、服务请求数对账和 27B 恢复，再单独执行两臂原定的 250 次更新及 TRAIN194 的 n=1/4。沿用原有温控、训练和评分约束。两个评测使用同一独立端口，完整验收各需 388 条模型回执与服务请求对齐。原六槽计时数据保持封存。见 `training/scale_4000_v1/fixed_update_extension_v1/matched_after_native_v1/` 和 `research/finance-fixed-update-serving`（`234590c3`）。交接等待调度锁释放，第二个评测臂先冷却再检查准入。四槽评测每组前后核对引擎是否排空及生成用量，最多等待 45 秒，等待单列。已通过 GB10 的 9 项测试和真实数据启动前核对。
 
 4,000 题训前入口 `training/scale_4000_v1/run.sh --check` 已验收。`research/finance-scale-adapter`（`2965f58f`）的原生 `--scale-adapter` 已在 GB10 的隔离工作树就位，在获取 GPU 前核对扩容训练回执、固定数据与实际权重。`training/scale_4000_v1/compare_n4.py` 用历史回执验证了七个 TRAIN194 分组的原生评分。普通监督臂在困难 TAT-QA 上的提升已触发备选的退出条件，此轮未启动 4,000 题训练。见 `training/scale_4000_v1/handoff.status.json`。
 
@@ -232,6 +232,8 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 
 用两库各 96 道已验收题复放一致性门控与 Risk。等接管数时，FinQA 正确数为 73／74（各接管 20 次），TAT-QA 为 82／83（各接管 8 次）。采用共同 token 上限后，TAT-QA 均为 83/96，一致性门控用 102,343 tokens、Risk 用 103,376 tokens。FinQA 结果仍为 73／74。Risk 复算共用实测教师回执，新增推理为零。逐题复算显示，两库各有 4 道相对 DeepSeek 直跑的负例，均为四个本地候选全错且未接管。TRAIN 温度对照结束后，正式队列 `attempts/00005` 从 96／96 沿原配置接续。见 GB10 `accepted_both96_risk.json`、`accepted_both96_error_path.json` 与 `attempts/00004/sampling_handoff.json`。
 
+在上述 192 道已验收题里，固定本地答案及门控，将实际接管的教师回复替换为同一用户提示的 DeepSeek 直跑回复。覆盖 FinQA 20、TAT-QA 8 道接管，冻结级联分别为 73→72 与 82→82。等调用数时，一致性／Risk 在 FinQA 从 73／74 变为 72／73，TAT-QA 仍为 82／83；共同 token 上限下，两者相对排序也未反转。教师用量分别变化 −1,755、+2,798 tokens。该复算记录教师重复作答的变动，不估计端到端墙时。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both96_teacher_repeat.{py,json}`。
+
 12 月 1 日 17:12，FinQA 第四块在 CAR 首轮运行时，机内热点从 48.8°C 的放行读数升至 88.2／88.7°C，温控停止任务。GPU 为 68.0°C，未读到热降频。该块未落盘逐题调用回执或完成结果，正式验收仍为 FinQA 96／TAT-QA 96。记录见 `attempts/00005/` 与 `thermal_hold.json`。另以独立命名空间通过四槽版本的 CPU 预检，待验证实际热表现。六槽、四槽的墙时各自报告。
 
 原 27B 模型在冷却后恢复可用。无 LoRA 对照两次在共享 GPU 占用期间等待，21:30 连续空闲且温度就绪 181 秒后放行。用同题、同提示、贪心单采样、80-token 上限复算 FinQA 首批 32 题，原版／3,000 题执行对齐适配版为 2／26 道严格可执行正确（R24/H0），输入均为 41,939 tokens，输出为 2,465／747 tokens。原版 26 道因达到输出上限而未交付程序，这组贡献 20 道恢复；3 道已交付但未执行的题全部恢复，另恢复 1 道已执行的错题。适配版 32 道均可执行。该前缀的增量主要来自完成程序交付，待两库全量验证。见 `serving/{native_base_official_thermal_v2,official_v2}/measurements/` 与 `serving/queued_native_base_control_thermal_v2/shared_gpu_wait.jsonl`。四槽正式计时配置已冻结，尚未采集。
@@ -239,6 +241,8 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 固定本机端口的两次运行各有 32 条评测回执，服务各记录 34 次成功生成请求。第二轮在评测请求结束后的 45 秒内仍有额外生成。22:00 独立本机端口的新批次放行，沿用相同温控和评测设置。首批 320 道 FinQA 的评测回执与服务请求数一致。逐题重放，原版／适配版为 5／231（R226/H0），用量为 431,892／414,947 tokens。单步为 5／133（169 题），多步为 0／98（151 题）。226 道恢复中，215 道原版未交付完整程序，8 道原版程序未执行，3 道原版程序执行结果错误。该前缀反映同一 80-token 输出上限的表现。旧思考版同题经通用／旧专用编译得 90／174，实际用量 1,237,289 tokens，提示和解码设置另列。整机计量与两库全量仍在采集。见 `serving/native_base_official_thermal_v{2,3,4}/` 及 `research/finance-thermal-base-control`（`1911c909`）。
 
 同一独立服务批次的前 640 道 FinQA，按冻结题序逐题复核无 LoRA 与 3,000 题适配版的原生回执。同提示、贪心、80-token 上限下，严格可执行正确为 12／454（R442/H0），单步 11／274（351 题），多步 1／180（289 题）。442 个恢复中，418 个原版在上限内未交付，15 个原版交付但不可执行，9 个原版已执行但答错。将原版 595 条长度截断回执按正常结束送入同一编译器，0 条可执行。两臂输入均为 798,291 tokens，生成用量为 50,294／16,724 tokens。见 GB10 `analysis/native_base_delivery_v1/{protocol.json,compare.py,RESULT.json}`。
+
+对同一 640 题联结历史 4,096-token 原版 ODA 回执，其编译后为 343 题，原生解析为 160 题。历史长答编译正确、短原版截断的 313 题中，短适配版答对 282 题。历史长答编译错误、两个短臂均可执行的 9 题中，短适配从 3 提至 7。历史长臂使用自己的提示与解码设置，作为能力参照。见 GB10 `analysis/joint_native_delivery_long_v1/RESULT.json`。
 
 复核六个已验收的八臂计时块。FinQA 三块本地生成请求分别为 172、171、166 次，TAT-QA 为 177、178、172 次，合计 1,036 次，与六份服务 HTTP 200 访问日志逐块相符。两处尾部显示仍有运行请求的统计样本均早于已登记的最后一次本地调用结束。该复核以已保存的访问计数和时间戳为依据。
 
