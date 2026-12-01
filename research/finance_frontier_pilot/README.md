@@ -228,7 +228,7 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 
 12 月 1 日 17:12，FinQA 第四块在 CAR 首轮运行时，机内热点从 48.8°C 的放行读数升至 88.2／88.7°C，温控停止任务。GPU 为 68.0°C，未读到热降频。该块未落盘逐题调用回执或完成结果，正式验收仍为 FinQA 96／TAT-QA 96。记录见 `attempts/00005/` 与 `thermal_hold.json`。另以独立命名空间通过四槽版本的 CPU 预检，待验证实际热表现。六槽、四槽的墙时各自报告。
 
-原 27B 模型在冷却后恢复可用。17:48，无 LoRA 对照通过冷却门槛，放行时监测到其他 CUDA 进程，模型启动前退出，回执为零。入口现等待 27B 空闲、无外部 CUDA 计算及温度读数连续稳定 180 秒，复用已通过的 900 秒冷却记录。放行后按原题序、提示、80-token 上限和评分采集两库全量贪心短答。见 `serving/queued_native_base_control_thermal_v2/{status,shared_gpu_wait.jsonl,admission_attempt_00001/}`。四槽全量队列 `serving/queued_joint_timing_uniform_thermal_v4_k4_control/` 已冻结配置，两库仍未开始采集。
+原 27B 模型在冷却后恢复可用。无 LoRA 对照两次在共享 GPU 占用期间等待，21:30 连续空闲且温度就绪 181 秒后放行。用同题、同提示、贪心单采样、80-token 上限复算 FinQA 首批 32 题，原版／3,000 题执行对齐适配版为 2／26 道严格可执行正确（R24/H0），输入均为 41,939 tokens，输出为 2,465／747 tokens。原版 26 道因达到输出上限而未交付程序，这组贡献 20 道恢复；3 道已交付但未执行的题全部恢复，另恢复 1 道已执行的错题。适配版 32 道均可执行。该前缀的增量主要来自完成程序交付，待两库全量验证。见 `serving/{native_base_official_thermal_v2,official_v2}/measurements/` 与 `serving/queued_native_base_control_thermal_v2/shared_gpu_wait.jsonl`。四槽正式计时配置已冻结，尚未采集。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
