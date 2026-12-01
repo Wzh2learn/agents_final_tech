@@ -46,7 +46,7 @@ case ${1:-} in
             exit 2
         fi
         train="$study/training/scale_4000_v1/fixed_update_extension_v1/$fixed_arm/run"
-        set -- --n 4 --workers 4 --max-tokens 80 --temperature 0.6 --single-temperature 0.0 --seed 20261127
+        set -- --n 1 4 --workers 4 --max-tokens 80 --temperature 0.6 --single-temperature 0.0 --seed 20261127
         ;;
 esac
 restore_status="$train/restore_teacher/status"
