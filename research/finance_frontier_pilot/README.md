@@ -148,6 +148,8 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 12 月 3 日，从两库官方 TRAIN 重建来源分组，复核原 3,000 题和两份 1,000 题载体。TRAIN194 选模与 TRAIN128 定门控各有 194、128 个来源组，两者相互独立，且与三份训练载体均无来源交集。换权重沿用 `fixed_update_extension_v1/ADAPTER_SELECTION_PROTOCOL.json` 的预定要求，现用门控的 TRAIN128 定阈值不使用教师评分。完整教师池另有 128 条与现行四槽题面逐字匹配的已计费用量回执，可用来复算接管得失。
 
+GB10 的 `fixed_update_extension_v1/selection_after_train194_v1/` 已用 388 条现役回执通过预检。两臂完成并各对账 388 次服务请求后，后台进程生成 `ADAPTER_SELECTION_RESULT.json`。续训臂若入选，按 `b1494cfd` 采集独立 TRAIN128；`research/finance-k4-selected`（`60b4aca9`）在 GPU 交接前验证原生校准回执和重算后的门控，并在新的官方计时命名空间沿用现有计时驱动。该入口通过本地验证，实际使用等待选模结果。
+
 12 月 1 日，匹配续训通过 CPU 检查，原定在 FinQA 128／TAT-QA 96 的完整八臂边界开始。前一批在该边界到来前因温控中止，续训与 TRAIN194 的单答、四采样评估均未启动。见同目录 `matched_appointment_00005.log`，评测入口为 `research/finance-fixed-update-serving`（`61812b2e`）。
 
 22:41 重新排入匹配续训。新入口等待无 LoRA v4 的 1,865 道完整配对、服务请求数对账和 27B 恢复，再单独执行两臂原定的 250 次更新及 TRAIN194 的 n=1/4。沿用原有温控、训练和评分约束。两个评测使用同一独立端口，完整验收各需 388 条模型回执与服务请求对齐。原六槽计时数据保持封存。见 `training/scale_4000_v1/fixed_update_extension_v1/matched_after_native_v1/` 和 `research/finance-fixed-update-serving`（`234590c3`）。交接等待调度锁释放，第二个评测臂先冷却再检查准入。四槽评测每组前后核对引擎是否排空及生成用量，最多等待 45 秒，等待单列。已通过 GB10 的 9 项测试和真实数据启动前核对。
