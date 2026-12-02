@@ -288,3 +288,6 @@ inquiry采用first-principles→minimal-experiment，完整读取固定快照8ab
 理由：SQL普通历史已真实完成目标，刷新臂的未提交由零模型原生控制解释；不能把接口差异转写成学习收益。现有正向信号继续保留，不把无新方法等同于无有用资产。用户随后已更新宿主Goal，近期优先有限预算的经验/证据复验；按[短计划](../research/agent_frontier_portfolio_20261029/STAGE2_AGENT_RESEARCH_PLAN_20261102.md)接续，状态active。此次只重核既有raw、归位私有包和更新现有文档，新增科研模型/训练0。
 
 同日方法筛查：新核AMV-Guard、ERRAND、ATR，否决将通用行动VOI、预算工资门或版本/决策区分单列为创新；联合行动解析控制亦被简单或经典决策解释。下一问题收窄为实际Agent的反馈条件接续价值；标准Q价值式本身不算机制增量，立项前须对照条件化价值强基线，可请专家定向复核。控制是已知分布的数学开发材料，不是新Agent实验；证据见[方法筛查](../research/agent_frontier_portfolio_20261029/results/CODE_SOURCE_CORRECTIONS.md#revalidation-neighbor-screen)。
+
+## [2026-12-02] 金融全量对标分开验证提速与选模
+首个四槽计时块在安全 GPU 交接时先行。冷却及服务复用逐项验证，正式比较绑定同一实测协议。证据和后续动作见[现役试跑方案](../research/finance_frontier_pilot/README.md#对标提速与温控试跑)。
