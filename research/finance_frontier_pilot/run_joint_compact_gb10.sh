@@ -76,6 +76,16 @@ image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
 alias=oda-compact-joint
 port=18157
 joint_reference=()
+two_blocks=0
+if [[ ${1:-} == --joint-timing && ${2:-} == --two-isolated-blocks ]]; then
+    two_blocks=1
+    set -- "$1" "${@:3}"
+    if [[ -z ${FINANCE_TIMING_LOOPBACK_PORT:-} || -z ${GB10_THERMAL_HOLD_FILE:-} ||
+            ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} ]]; then
+        echo 'Two isolated blocks require a private port and an enclosing thermal supervisor.' >&2
+        exit 2
+    fi
+fi
 if [[ -n ${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
     port=$FINANCE_TIMING_LOOPBACK_PORT
     if [[ $preference_arm != control || ${1:-} != --joint-timing || ! $port =~ ^[1-9][0-9]{3,4}$ ||
@@ -177,6 +187,67 @@ if [[ ${1:-} == --joint-timing ]]; then
     done
 fi
 
+isolated_timing_check() {
+    local mode=$1 profile=$2 identity=$3
+    shift 3
+    tabfm_deps="$HOME/wzh/external_research_sources/finance_frontier/budgetverify-tabfm-deps-v1"
+    PYTHONPATH="$tabfm_deps:$PYTHONPATH" "$python" -B - "$mode" "$profile" "$identity" "$base" "$metric" \
+        "${joint_reference[1]}" "$@" <<'PY_K4_CHECK'
+import json
+import sys
+import live_policy_timing as timing
+from benchmark_actions import digest_file
+
+mode, profile, identity, base, metric, reference, *arguments = sys.argv[1:]
+
+def check(args, benchmark, ledger_root):
+    offset = args.offset
+    remaining = 64 if mode == 'preflight' else 32
+    if (offset is None or offset % 32 or args.cases != 32
+            or offset + remaining > timing.OFFICIAL_COUNTS[args.dataset]
+            or not args.joint_gate.is_file() or not args.tabfm_checkpoint.exists()):
+        raise SystemExit('Two isolated blocks require a complete adjacent 32-question pair and frozen baseline files.')
+    root = benchmark / args.namespace
+    expected = offset if mode == 'preflight' else offset + 32
+    if not root.exists() and expected == 0:
+        print(offset)
+        return
+    plan_path = root / 'joint_plan.json'
+    plan = json.loads(plan_path.read_text(encoding='utf-8'))
+    plan_hash = digest_file(plan_path)
+    if plan['dataset'] != args.dataset or plan['transport_relocation']['live_endpoint'] != base:
+        raise SystemExit('Timing namespace belongs to a different workload.')
+    rows, attempts = timing.joint_history(root / 'shards', plan, plan_hash)
+    progress = json.loads((root / 'progress.json').read_text(encoding='utf-8'))
+    if len(rows) != expected or progress['next_offset'] != expected or progress['joint_plan_sha256'] != plan_hash:
+        raise SystemExit(f'Expected an accepted and request-reconciled prefix of {expected} questions.')
+    if mode == 'complete':
+        latest = root / 'shards' / f'{attempts - 1:05d}'
+        receipt = json.loads((latest / 'run.json').read_text(encoding='utf-8'))
+        if receipt['case_offset'] != offset or receipt['transport_container_id'] != identity:
+            raise SystemExit('The accepted block does not belong to this reservation and container.')
+    else:
+        print(offset)
+
+timing.run = check
+sys.argv = [timing.__file__, *arguments, '--stage', 'eval', '--base', base, '--compare-baselines',
+            '--compact-container', identity, '--joint-serving-profile', profile, '--metric-dir', metric,
+            '--joint-reference-profile', reference]
+timing.main()
+PY_K4_CHECK
+}
+
+if ((two_blocks)); then
+    for arg in "${@:2}"; do
+        if [[ $arg == -h || $arg == --help ]]; then
+            echo 'Two isolated blocks require complete timing arguments.' >&2
+            exit 2
+        fi
+    done
+    first_offset=$(isolated_timing_check preflight "$out/block_01/serving_profile.json" 000000000000 "${@:2}")
+    [[ $first_offset =~ ^(0|[1-9][0-9]*)$ ]]
+fi
+
 test -s "$panel/public.jsonl"
 test -s "$panel/references.jsonl"
 test -s "$metric/tatqa_metric.py"
@@ -270,15 +341,57 @@ cid=
 compact_name="finance-compact-joint-$$"
 launched=
 watcher=
+active_out=$out
+hold_file=${GB10_THERMAL_HOLD_FILE:-}
+
+no_thermal_hold() {
+    if [[ -e $hold_file || -L $hold_file ]]; then
+        echo 'Thermal hold prevents another compact start or evaluation.' >&2
+        return 75
+    fi
+}
+
+stop_reserved_compact() {
+    local logs_status=0 state
+    if [[ -n $watcher ]]; then
+        kill "$watcher" 2>/dev/null || true
+        wait "$watcher" 2>/dev/null || true
+        watcher=
+    fi
+    if [[ -z $cid ]]; then
+        return 0
+    fi
+    # The Docker request and exact state check must settle before yielding the lease.
+    while true; do
+        timeout 25 docker stop --time 10 "$cid" >/dev/null 2>&1 || true
+        if state=$(timeout 10 docker inspect --type container --format '{{.Id}} {{.State.Running}}' "$cid" 2>&1); then
+            if [[ $state == "$cid false" ]]; then break; fi
+        elif [[ $state == *"No such object: $cid" || $state == *"No such container: $cid" ]]; then
+            break
+        fi
+        printf 'Lease held while verifying compact teardown for %s\n' "$cid" >&2
+        sleep 5
+    done
+    timeout 30 docker logs "$cid" >"$active_out/vllm.log" 2>&1 || logs_status=$?
+    printf '%s\n' "$state" >"$active_out/stop.verified" || logs_status=1
+    cid=
+    return "$logs_status"
+}
+
 cleanup() {
     rc=$?
+    local interrupted=0
     trap - EXIT INT TERM
     set +e
-    if [[ -n $watcher ]]; then
+    if ((two_blocks)); then
+        trap '' INT TERM
+        if ((rc == 130 || rc == 143)); then interrupted=1; fi
+        stop_reserved_compact || rc=1
+    elif [[ -n $watcher ]]; then
         kill "$watcher" 2>/dev/null
         wait "$watcher" 2>/dev/null
     fi
-    if [[ -n $launched ]]; then
+    if ((!two_blocks)) && [[ -n $launched ]]; then
         docker logs "${cid:-$compact_name}" >"$out/vllm.log" 2>&1
         "$python" -B - "${cid:-$compact_name}" "$out/stop.json" <<'PY'
 from pathlib import Path
@@ -287,7 +400,7 @@ from scripts.graph.research_gpu_guard import stop_owned
 stop_owned(sys.argv[1], {'status': 'STOPPED_COMPACT'}, Path(sys.argv[2]), 5)
 PY
     fi
-    if [[ -f ${GB10_THERMAL_HOLD_FILE:-} ]]; then
+    if [[ -f ${GB10_THERMAL_HOLD_FILE:-} ]] || ((interrupted)); then
         if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} ]] || ! "$python" -B "$GB10_THERMAL_GUARD_SCRIPT" cooldown \
                 --seconds 900 --stable-seconds 180 --nvidia-smi-telemetry --log "$out/thermal_restore.jsonl"; then
             printf 'thermal-hold\n' >"$out/restore.status"
@@ -325,13 +438,16 @@ PY
 exec 9<>"$lock"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+if ((two_blocks)); then no_thermal_hold; fi
 kill -TERM "$guard"
 flock -w 100 9
 [[ $(docker inspect --format '{{.State.Running}}' "$teacher" 2>/dev/null || true) != true ]]
-awk '/^MemAvailable:/{if ($2<50331648) exit 1; print}' /proc/meminfo
 
-launched=1
-cid=$(docker run -d --name "$compact_name" --pull never --network host --ipc host \
+start_compact() {
+    active_out=$1
+    local created
+    awk '/^MemAvailable:/{if ($2<50331648) exit 1; print}' /proc/meminfo
+    local -a container_args=(--name "$2" --pull never --network host --ipc host \
     --device nvidia.com/gpu=all -v "$model:/models/oda:ro" -v "$adapter:/adapters/joint:ro" \
     -v "$HOME/wzh/vllm_cache:/root/.cache/vllm" -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
     "$image" vllm serve /models/oda --host 127.0.0.1 --port "$port" --served-model-name oda-fin-rl-8b \
@@ -339,7 +455,21 @@ cid=$(docker run -d --name "$compact_name" --pull never --network host --ipc hos
     --max-num-seqs 12 --max-num-batched-tokens 12288 --enable-prefix-caching --enforce-eager --reasoning-parser qwen3 \
     --enable-lora --max-lora-rank 8 --lora-dtype bfloat16 --max-loras 1 --max-cpu-loras 1 \
     --lora-modules '{"name":"oda-compact-joint","path":"/adapters/joint","base_model_name":"oda-fin-rl-8b"}')
-printf '%s\n' "$cid" >"$out/container.id"
+    if ((two_blocks)); then
+        mkdir "$active_out"
+        no_thermal_hold
+        created=$(docker create "${container_args[@]}")
+        [[ $created =~ ^[0-9a-f]{64}$ ]]
+        cid=$created
+        printf '%s\n' "$cid" >"$active_out/container.id"
+        # A signal to the enclosing group defers the caller's trap until this start settles.
+        (trap '' INT TERM; no_thermal_hold; docker start "$cid" >/dev/null)
+        no_thermal_hold
+    else
+        launched=1
+        cid=$(docker run -d "${container_args[@]}")
+        printf '%s\n' "$cid" >"$active_out/container.id"
+    fi
 (
     while sleep 5; do
         if ! awk '/^MemAvailable:/{exit ($2<33554432)}' /proc/meminfo; then
@@ -351,7 +481,7 @@ printf '%s\n' "$cid" >"$out/container.id"
 ) &
 watcher=$!
 
-"$python" -B - "$cid" "$adapter" "$train" "$out" "$base" "$alias" <<'PY'
+"$python" -B - "$cid" "$adapter" "$train" "$active_out" "$base" "$alias" <<'PY'
 import json
 from pathlib import Path
 import subprocess
@@ -373,15 +503,41 @@ freeze(Path(out) / 'serving_profile.json', {
 })
 wait_service(base, alias, 360)
 PY
+}
+
+run_joint_block() {
+    local tabfm_deps="$HOME/wzh/external_research_sources/finance_frontier/budgetverify-tabfm-deps-v1"
+    PYTHONPATH="$tabfm_deps:$PYTHONPATH" "$python" -B -u "$driver/live_policy_timing.py" --stage eval --base "$base" --compare-baselines \
+        --compact-container "$cid" \
+        --joint-serving-profile "$active_out/serving_profile.json" --metric-dir "$metric" \
+        "${joint_reference[@]}" "$@" >"$active_out/eval.log" 2>&1
+}
+
+if ((two_blocks)); then
+    start_compact "$out/block_01" "$compact_name-1"
+    no_thermal_hold
+    run_joint_block "${@:2}"
+    isolated_timing_check complete "$active_out/serving_profile.json" "$cid" "${@:2}"
+    stop_reserved_compact
+    no_thermal_hold
+    "$python" -B "$GB10_THERMAL_GUARD_SCRIPT" cooldown --seconds 900 --stable-seconds 180 \
+        --nvidia-smi-telemetry --log "$out/interblock_cooldown.jsonl"
+    no_thermal_hold
+    start_compact "$out/block_02" "$compact_name-2"
+    cmp "$out/block_01/serving_profile.json" "$active_out/serving_profile.json"
+    no_thermal_hold
+    run_joint_block "${@:2}" --offset "$((first_offset + 32))"
+    isolated_timing_check complete "$active_out/serving_profile.json" "$cid" \
+        "${@:2}" --offset "$((first_offset + 32))"
+    exit 0
+fi
+
+start_compact "$out" "$compact_name"
 if ((joint_batch)); then
     joint_timing_batches run "${@:2}"
 elif [[ ${1:-} == --joint-timing ]]; then
     shift
-    tabfm_deps="$HOME/wzh/external_research_sources/finance_frontier/budgetverify-tabfm-deps-v1"
-    PYTHONPATH="$tabfm_deps:$PYTHONPATH" "$python" -B -u "$driver/live_policy_timing.py" --stage eval --base "$base" --compare-baselines \
-        --compact-container "$cid" \
-        --joint-serving-profile "$out/serving_profile.json" --metric-dir "$metric" \
-        "${joint_reference[@]}" "$@" >"$out/eval.log" 2>&1
+    run_joint_block "$@"
 elif [[ ${1:-} == --live-teacher ]]; then
     shift
     profile_digest=$(sha256sum "$out/serving_profile.json" | cut -d ' ' -f 1)
