@@ -246,6 +246,7 @@ if ((two_blocks)); then
     done
     first_offset=$(isolated_timing_check preflight "$out/block_01/serving_profile.json" 000000000000 "${@:2}")
     [[ $first_offset =~ ^(0|[1-9][0-9]*)$ ]]
+    echo 'Two isolated blocks apply --max-posts and --token-cap per block under the shared project cap.'
 fi
 
 test -s "$panel/public.jsonl"
@@ -343,6 +344,8 @@ launched=
 watcher=
 active_out=$out
 hold_file=${GB10_THERMAL_HOLD_FILE:-}
+start_unconfirmed=0
+restore_cooldown=0
 
 no_thermal_hold() {
     if [[ -e $hold_file || -L $hold_file ]]; then
@@ -361,31 +364,37 @@ stop_reserved_compact() {
     if [[ -z $cid ]]; then
         return 0
     fi
-    # The Docker request and exact state check must settle before yielding the lease.
+    # A timed-out start may still finish in Docker. Remove that exact identity before yielding.
     while true; do
-        timeout 25 docker stop --time 10 "$cid" >/dev/null 2>&1 || true
+        if ((start_unconfirmed)); then
+            timeout 25 docker rm --force "$cid" >/dev/null 2>&1 || true
+        else
+            timeout 25 docker stop --time 10 "$cid" >/dev/null 2>&1 || true
+        fi
         if state=$(timeout 10 docker inspect --type container --format '{{.Id}} {{.State.Running}}' "$cid" 2>&1); then
-            if [[ $state == "$cid false" ]]; then break; fi
+            if ((!start_unconfirmed)) && [[ $state == "$cid false" ]]; then break; fi
         elif [[ $state == *"No such object: $cid" || $state == *"No such container: $cid" ]]; then
             break
         fi
         printf 'Lease held while verifying compact teardown for %s\n' "$cid" >&2
         sleep 5
     done
-    timeout 30 docker logs "$cid" >"$active_out/vllm.log" 2>&1 || logs_status=$?
+    if ((!start_unconfirmed)); then
+        timeout 30 docker logs "$cid" >"$active_out/vllm.log" 2>&1 || logs_status=$?
+    fi
     printf '%s\n' "$state" >"$active_out/stop.verified" || logs_status=1
     cid=
+    start_unconfirmed=0
     return "$logs_status"
 }
 
 cleanup() {
     rc=$?
-    local interrupted=0
     trap - EXIT INT TERM
     set +e
     if ((two_blocks)); then
         trap '' INT TERM
-        if ((rc == 130 || rc == 143)); then interrupted=1; fi
+        if ((start_unconfirmed || rc == 130 || rc == 143)); then restore_cooldown=1; fi
         stop_reserved_compact || rc=1
     elif [[ -n $watcher ]]; then
         kill "$watcher" 2>/dev/null
@@ -400,7 +409,7 @@ from scripts.graph.research_gpu_guard import stop_owned
 stop_owned(sys.argv[1], {'status': 'STOPPED_COMPACT'}, Path(sys.argv[2]), 5)
 PY
     fi
-    if [[ -f ${GB10_THERMAL_HOLD_FILE:-} ]] || ((interrupted)); then
+    if [[ -f ${GB10_THERMAL_HOLD_FILE:-} ]] || ((restore_cooldown)); then
         if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} ]] || ! "$python" -B "$GB10_THERMAL_GUARD_SCRIPT" cooldown \
                 --seconds 900 --stable-seconds 180 --nvidia-smi-telemetry --log "$out/thermal_restore.jsonl"; then
             printf 'thermal-hold\n' >"$out/restore.status"
@@ -462,8 +471,10 @@ start_compact() {
         [[ $created =~ ^[0-9a-f]{64}$ ]]
         cid=$created
         printf '%s\n' "$cid" >"$active_out/container.id"
-        # A signal to the enclosing group defers the caller's trap until this start settles.
-        (trap '' INT TERM; no_thermal_hold; docker start "$cid" >/dev/null)
+        start_unconfirmed=1
+        (trap '' INT TERM; no_thermal_hold; timeout --foreground --signal=KILL 45 docker start "$cid") \
+            >"$active_out/start.log" 2>&1
+        start_unconfirmed=0
         no_thermal_hold
     else
         launched=1
@@ -507,10 +518,11 @@ PY
 
 run_joint_block() {
     local tabfm_deps="$HOME/wzh/external_research_sources/finance_frontier/budgetverify-tabfm-deps-v1"
-    PYTHONPATH="$tabfm_deps:$PYTHONPATH" "$python" -B -u "$driver/live_policy_timing.py" --stage eval --base "$base" --compare-baselines \
-        --compact-container "$cid" \
+    local -a serving=(--stage eval --base "$base" --compare-baselines --compact-container "$cid" \
         --joint-serving-profile "$active_out/serving_profile.json" --metric-dir "$metric" \
-        "${joint_reference[@]}" "$@" >"$active_out/eval.log" 2>&1
+        "${joint_reference[@]}")
+    if ((two_blocks)); then set -- "$@" "${serving[@]}"; else set -- "${serving[@]}" "$@"; fi
+    PYTHONPATH="$tabfm_deps:$PYTHONPATH" "$python" -B -u "$driver/live_policy_timing.py" "$@" >"$active_out/eval.log" 2>&1
 }
 
 if ((two_blocks)); then
@@ -520,8 +532,10 @@ if ((two_blocks)); then
     isolated_timing_check complete "$active_out/serving_profile.json" "$cid" "${@:2}"
     stop_reserved_compact
     no_thermal_hold
+    restore_cooldown=1
     "$python" -B "$GB10_THERMAL_GUARD_SCRIPT" cooldown --seconds 900 --stable-seconds 180 \
         --nvidia-smi-telemetry --log "$out/interblock_cooldown.jsonl"
+    restore_cooldown=0
     no_thermal_hold
     start_compact "$out/block_02" "$compact_name-2"
     cmp "$out/block_01/serving_profile.json" "$active_out/serving_profile.json"
