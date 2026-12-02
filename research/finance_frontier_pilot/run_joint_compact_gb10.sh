@@ -16,6 +16,7 @@ original_train="$study/training/run"
 train="$original_train"
 plan_arm=
 preference_arm=
+selected_inputs=()
 case ${1:-} in
     --hard-adapter)
         shift
@@ -35,6 +36,14 @@ case ${1:-} in
         fi
         shift 2
         train="$study/training/semantic_joint_preference_run_v1/$preference_arm/run"
+        ;;
+    --selected-fixed-update)
+        if [[ $# -lt 7 || ${7:-} != --joint-timing || ! ${3:-} =~ ^[0-9a-f]{64}$ || ! ${6:-} =~ ^[0-9a-f]{64}$ ]]; then
+            echo '--selected-fixed-update requires SELECTION SELECTION_SHA256 CALIBRATION_RUN GATE GATE_SHA256 --joint-timing.' >&2
+            exit 2
+        fi
+        selected_inputs=("${@:2:5}")
+        shift 6
         ;;
 esac
 restore_status="$train/restore_teacher/status"
@@ -76,7 +85,26 @@ image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
 alias=oda-compact-joint
 port=18157
 joint_reference=()
+selected_gate=()
 two_blocks=0
+export PYTHONPATH="$driver:$repo:$repo/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+
+if ((${#selected_inputs[@]})); then
+    if [[ -z ${FINANCE_TIMING_LOOPBACK_PORT:-} || -z ${GB10_THERMAL_HOLD_FILE:-} ||
+            ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} || -e $GB10_THERMAL_HOLD_FILE || -L $GB10_THERMAL_HOLD_FILE ]]; then
+        echo 'Selected fixed-update timing requires a private port and an enclosing, unblocked thermal supervisor.' >&2
+        exit 2
+    fi
+    selected=$("$python" -B "$driver/validate_selected_fixed_update.py" "$study" "${selected_inputs[@]}" \
+        "$model" "$image" "$metric")
+    mapfile -t selected_paths <<<"$selected"
+    [[ ${#selected_paths[@]} == 4 ]]
+    train=${selected_paths[0]}
+    adapter=${selected_paths[1]}
+    restore_status="$train/restore_teacher/status"
+    joint_reference=(--joint-reference-profile "${selected_paths[2]}")
+    selected_gate=(--joint-gate "${selected_paths[3]}")
+fi
 if [[ ${1:-} == --joint-timing && ${2:-} == --two-isolated-blocks ]]; then
     two_blocks=1
     set -- "$1" "${@:3}"
@@ -88,10 +116,10 @@ if [[ ${1:-} == --joint-timing && ${2:-} == --two-isolated-blocks ]]; then
 fi
 if [[ -n ${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
     port=$FINANCE_TIMING_LOOPBACK_PORT
-    if [[ $preference_arm != control || ${1:-} != --joint-timing || ! $port =~ ^[1-9][0-9]{3,4}$ ||
+    if [[ ( $preference_arm != control && ${#selected_inputs[@]} == 0 ) || ${1:-} != --joint-timing || ! $port =~ ^[1-9][0-9]{3,4}$ ||
             " ${*:2} " != *' --joint-workers 4 '* ]] ||
             ((port < 1024 || port > 65535 || port == 18157)); then
-        echo 'A fixed private loopback port is allowed only for the control joint-timing arm.' >&2
+        echo 'A fixed private loopback port requires control or selected fixed-update joint timing.' >&2
         exit 2
     fi
     for flag in "${@:2}"; do
@@ -100,11 +128,19 @@ if [[ -n ${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
                 echo 'Use a single timing shard and the launcher-selected transport profile.' >&2
                 exit 2
                 ;;
+            --joint-g*)
+                if ((${#selected_inputs[@]})); then
+                    echo 'Selected fixed-update timing uses the launcher-validated gate.' >&2
+                    exit 2
+                fi
+                ;;
         esac
     done
-    archive="$study/serving/joint_preference_control_calibration_v1/serving_profile.json"
-    test -s "$archive"
-    joint_reference=(--joint-reference-profile "$archive")
+    if ((!${#selected_inputs[@]})); then
+        archive="$study/serving/joint_preference_control_calibration_v1/serving_profile.json"
+        test -s "$archive"
+        joint_reference=(--joint-reference-profile "$archive")
+    fi
     "$python" -B - "$port" <<'PY_PORT_CHECK'
 import socket
 import sys
@@ -114,7 +150,6 @@ with socket.socket() as listener:
 PY_PORT_CHECK
 fi
 base="http://127.0.0.1:$port/v1"
-export PYTHONPATH="$driver:$repo:$repo/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 joint_timing_batches() (
     local mode=$1
@@ -192,7 +227,7 @@ isolated_timing_check() {
     shift 3
     tabfm_deps="$HOME/wzh/external_research_sources/finance_frontier/budgetverify-tabfm-deps-v1"
     PYTHONPATH="$tabfm_deps:$PYTHONPATH" "$python" -B - "$mode" "$profile" "$identity" "$base" "$metric" \
-        "${joint_reference[1]}" "$@" <<'PY_K4_CHECK'
+        "${joint_reference[1]}" "$@" "${selected_gate[@]}" <<'PY_K4_CHECK'
 import json
 import sys
 import live_policy_timing as timing
@@ -201,6 +236,10 @@ from benchmark_actions import digest_file
 mode, profile, identity, base, metric, reference, *arguments = sys.argv[1:]
 
 def check(args, benchmark, ledger_root):
+    if mode == 'single':
+        if not args.joint_gate.is_file() or not args.tabfm_checkpoint.exists():
+            raise SystemExit('Selected timing requires frozen gate and baseline files.')
+        return
     offset = args.offset
     remaining = 64 if mode == 'preflight' else 32
     if (offset is None or offset % 32 or args.cases != 32
@@ -237,16 +276,20 @@ timing.main()
 PY_K4_CHECK
 }
 
-if ((two_blocks)); then
+if ((two_blocks || ${#selected_inputs[@]})); then
     for arg in "${@:2}"; do
         if [[ $arg == -h || $arg == --help ]]; then
             echo 'Two isolated blocks require complete timing arguments.' >&2
             exit 2
         fi
     done
+fi
+if ((two_blocks)); then
     first_offset=$(isolated_timing_check preflight "$out/block_01/serving_profile.json" 000000000000 "${@:2}")
     [[ $first_offset =~ ^(0|[1-9][0-9]*)$ ]]
     echo 'Two isolated blocks apply --max-posts and --token-cap per block under the shared project cap.'
+elif ((${#selected_inputs[@]})); then
+    isolated_timing_check single "$out/serving_profile.json" 000000000000 "${@:2}"
 fi
 
 test -s "$panel/public.jsonl"
@@ -258,6 +301,7 @@ for ((attempt=0; attempt<15; attempt++)); do
 done
 grep -Fxq 0 "$study/training/supervisor/exit"
 grep -Fxq ready "$restore_status"
+if ((!${#selected_inputs[@]})); then
 adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$preference_arm" <<'PY'
 from pathlib import Path
 import json
@@ -319,6 +363,7 @@ if train != original:
 print(adapter)
 PY
 )
+fi
 
 lock="$HOME/wzh/.gpu_lock"
 guard=$(lslocks -rn -o PID,PATH | awk -v lock="$lock" '$2==lock{print $1}')
@@ -447,7 +492,7 @@ PY
 exec 9<>"$lock"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-if ((two_blocks)); then no_thermal_hold; fi
+if ((two_blocks || ${#selected_inputs[@]})); then no_thermal_hold; fi
 kill -TERM "$guard"
 flock -w 100 9
 [[ $(docker inspect --format '{{.State.Running}}' "$teacher" 2>/dev/null || true) != true ]]
@@ -520,8 +565,8 @@ run_joint_block() {
     local tabfm_deps="$HOME/wzh/external_research_sources/finance_frontier/budgetverify-tabfm-deps-v1"
     local -a serving=(--stage eval --base "$base" --compare-baselines --compact-container "$cid" \
         --joint-serving-profile "$active_out/serving_profile.json" --metric-dir "$metric" \
-        "${joint_reference[@]}")
-    if ((two_blocks)); then set -- "$@" "${serving[@]}"; else set -- "${serving[@]}" "$@"; fi
+        "${joint_reference[@]}" "${selected_gate[@]}")
+    if ((two_blocks || ${#selected_inputs[@]})); then set -- "$@" "${serving[@]}"; else set -- "${serving[@]}" "$@"; fi
     PYTHONPATH="$tabfm_deps:$PYTHONPATH" "$python" -B -u "$driver/live_policy_timing.py" "$@" >"$active_out/eval.log" 2>&1
 }
 
