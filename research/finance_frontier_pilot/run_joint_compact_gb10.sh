@@ -18,6 +18,7 @@ plan_arm=
 preference_arm=
 fixed_arm=
 fixed_manifest=
+fixed_calibration_summary=
 case ${1:-} in
     --hard-adapter)
         shift
@@ -38,15 +39,27 @@ case ${1:-} in
         shift 2
         train="$study/training/semantic_joint_preference_run_v1/$preference_arm/run"
         ;;
-    --fixed-update-adapter)
+    --fixed-update-adapter|--fixed-update-calibration)
         fixed_arm=${2:-}
         fixed_manifest=${3:-}
-        if [[ $# != 3 || ( $fixed_arm != new && $fixed_arm != replay ) || ! $fixed_manifest =~ ^[0-9a-f]{64}$ ]]; then
+        if [[ ( $fixed_arm != new && $fixed_arm != replay ) || ! $fixed_manifest =~ ^[0-9a-f]{64}$ ]]; then
+            echo "$1 requires new or replay and the frozen manifest SHA256." >&2
+            exit 2
+        fi
+        fixed_samples=(1 4)
+        if [[ $1 == --fixed-update-calibration ]]; then
+            fixed_calibration_summary=${4:-}
+            if [[ $# != 4 || ! $fixed_calibration_summary =~ ^[0-9a-f]{64}$ ]]; then
+                echo '--fixed-update-calibration requires the frozen TRAIN128 summary SHA256 after the manifest SHA256.' >&2
+                exit 2
+            fi
+            fixed_samples=(4)
+        elif [[ $# != 3 ]]; then
             echo '--fixed-update-adapter requires new or replay and the frozen manifest SHA256 only.' >&2
             exit 2
         fi
         train="$study/training/scale_4000_v1/fixed_update_extension_v1/$fixed_arm/run"
-        set -- --n 1 4 --workers 4 --max-tokens 80 --temperature 0.6 --single-temperature 0.0 --seed 20261127
+        set -- --n "${fixed_samples[@]}" --workers 4 --max-tokens 80 --temperature 0.6 --single-temperature 0.0 --seed 20261127
         ;;
 esac
 restore_status="$train/restore_teacher/status"
@@ -88,6 +101,10 @@ image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
 alias=oda-compact-joint
 compact_port=18157
 if [[ -v FINANCE_FIXED_UPDATE_LOOPBACK_PORT ]]; then
+    if [[ -n $fixed_calibration_summary ]]; then
+        echo 'Fixed-update TRAIN128 calibration requires the recorded service endpoint on port 18157.' >&2
+        exit 2
+    fi
     compact_port=$FINANCE_FIXED_UPDATE_LOOPBACK_PORT
     if [[ -z $fixed_arm || ! $compact_port =~ ^[1-9][0-9]{0,4}$ ]] ||
             ((compact_port > 65535 || compact_port == 18157)); then
@@ -178,7 +195,8 @@ for ((attempt=0; attempt<15; attempt++)); do
 done
 grep -Fxq 0 "$study/training/supervisor/exit"
 grep -Fxq ready "$restore_status"
-adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$preference_arm" "$fixed_arm" "$fixed_manifest" "$panel" <<'PY'
+adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$preference_arm" "$fixed_arm" "$fixed_manifest" \
+    "$fixed_calibration_summary" "$panel" <<'PY'
 from pathlib import Path
 import json
 import sys
@@ -186,7 +204,8 @@ from benchmark_actions import digest_file
 from compact_consensus import OPERAND_PLAN_INSTRUCTION
 
 original, train, model = map(Path, sys.argv[1:4])
-plan_arm, preference_arm, fixed_arm, fixed_manifest, panel = sys.argv[4:]
+plan_arm, preference_arm, fixed_arm, fixed_manifest, fixed_calibration_summary, panel = sys.argv[4:]
+panel = Path(panel)
 
 
 def adapter_from_receipt(directory, status, examples):
@@ -239,6 +258,8 @@ if train != original:
         manifest = json.loads(manifest_path.read_text())
         result = json.loads((train / 'RESULT.json').read_text())
         holdout = manifest['train194']
+        holdout_public = Path(holdout['public_path'])
+        holdout_panel = holdout_public.parent.resolve()
         carrier = f'{fixed_arm}_targets.jsonl'
         counts = {'examples': 1000, 'optimizer_updates': 250, 'http_model_requests': 0,
                   'microbatches': manifest['shared_microbatches'],
@@ -252,13 +273,27 @@ if train != original:
                 or Path(continuation['model_path']).resolve() != model.resolve()
                 or not manifest['outputs_sha256'][carrier] == continuation['carrier_sha256'] == digest_file(fit / carrier)
                 or holdout != continuation['train194'] or holdout['n'] != 194
-                or Path(holdout['public_path']).resolve() != Path(panel) / 'public.jsonl'
+                or holdout_public.resolve() != holdout_panel / 'public.jsonl'
+                or (not fixed_calibration_summary and holdout_panel != panel)
                 or set(holdout['bound_hashes']) != {'public.jsonl', 'references.jsonl'}
-                or any(digest_file(Path(panel) / name) != checksum for name, checksum in holdout['bound_hashes'].items())
+                or any(digest_file(holdout_panel / name) != checksum for name, checksum in holdout['bound_hashes'].items())
                 or any(result[k] != continuation[k] for k in ('sequence_tokens', 'supervised_tokens'))
                 or any(receipt['arm'] != fixed_arm or receipt['planned'] is not False
                        or any(receipt[k] != value for k, value in counts.items()) for receipt in (continuation, result))):
             raise ValueError('Fixed-update fit, completion counters, or TRAIN194 panel differs')
+        if fixed_calibration_summary:
+            from collections import Counter
+            from benchmark_actions import read_panel
+            from compact_frontier import train_panel
+
+            data = original.parents[1] / 'data'
+            summary = data / 'summary.json'
+            if panel != data / 'calibration' or digest_file(summary) != fixed_calibration_summary:
+                raise ValueError('Expected the canonical TRAIN128 panel and frozen provenance summary')
+            public, _, identity = read_panel(panel, None)
+            if Counter(row['dataset'] for row in public) != {'finqa': 32, 'tatqa': 96}:
+                raise ValueError('TRAIN128 requires 32 FinQA and 96 TAT-QA questions')
+            train_panel(summary, public, identity)
         status = 'TRAINED_ODA_JOINT_COMPACT_FIXED_UPDATE'
     else:
         if continuation['schema'] != 'oda-joint-compact-hard-v1':
@@ -280,7 +315,7 @@ teacher=$(docker inspect --format '{{.Id}}' research-qwen27b-current)
 metrics=$(curl -fsS --max-time 8 http://127.0.0.1:8006/metrics)
 awk '/^vllm:num_requests_(running|waiting)\{/{n++; if ($NF!=0) live++} END {exit (n<2 || live)}' <<<"$metrics"
 docker image inspect "$image" >/dev/null
-if [[ $compact_port != 18157 ]]; then
+if [[ $compact_port != 18157 || -n $fixed_calibration_summary ]]; then
     "$python" -B - "$compact_port" <<'PY_PORT_CHECK'
 import socket
 import sys
