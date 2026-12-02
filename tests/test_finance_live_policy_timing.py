@@ -620,6 +620,64 @@ def test_wave_startup_failure_is_an_incomplete_attempt_without_retry(
     assert summary['all_attempt_cost']['calls'] == 6 and summary['all_attempt_cost']['unknown_usage_calls'] == 2
 
 
+@pytest.mark.parametrize(('initial_code', 'short_wait_status', 'waits'), [
+    (0, 'READY', [300]),
+    (1, 'COOLING', [300]),
+    (2, 'READY', [900]),
+    (0, 'HOT', [300, 900]),
+    (0, 'UNKNOWN', [300, 900]),
+])
+def test_short_thermal_gate_uses_full_wait_on_unsafe_samples(timing, monkeypatch, tmp_path,
+                                                           initial_code, short_wait_status, waits):
+    script = tmp_path / 'guard.py'
+    script.write_text('guard', encoding='utf-8')
+    log = tmp_path / 'thermal.jsonl'
+    calls = []
+
+    def run(command, **_):
+        args = command[2:]
+        calls.append(args)
+        if args[0] == 'sample':
+            statuses = {0: 'READY', 1: 'COOLING', 2: 'HOT'}
+            return timing.subprocess.CompletedProcess(command, initial_code,
+                                                       stdout=(json.dumps({'status': statuses[initial_code]}) + '\n').encode())
+        seconds = int(args[args.index('--seconds') + 1])
+        status = short_wait_status if seconds == 300 else 'READY'
+        with log.open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps({'status': status}) + '\n' + json.dumps({'status': 'READY'}) + '\n')
+        return timing.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(timing.subprocess, 'run', run)
+    profile = {**timing.THERMAL_DUTY, 'schema': 'gb10-pre-arm-thermal-pilot-v1', 'cooldown_seconds': 300,
+               'unsafe_cooldown_seconds': 900, 'script_sha256': timing.digest_file(script)}
+    receipt = timing.thermal_arm_guard(script, log, profile)()
+
+    assert calls[0] == ['sample', '--nvidia-smi-telemetry']
+    assert [int(args[args.index('--seconds') + 1]) for args in calls[1:]] == waits
+    assert all(args[args.index('--stable-seconds') + 1] == '180' for args in calls[1:])
+    assert receipt['thermal_cooldown_seconds'] == waits[-1]
+
+
+def test_short_thermal_plan_is_frozen_to_the_isolated_workload(timing, question, monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, 'fcntl', SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=lambda *_: None))
+    args = SimpleNamespace(namespace='timed', cases=32, offset=0)
+    cases = [(dict(question, id=str(index)), timing.JOINT_POLICIES) for index in range(32)]
+    plan = {'schema': timing.JOINT_STEADY_PLAN, 'joint_workers': 4, 'joint_steady_block': 32,
+            'actor_store_scope': timing.ISOLATED_ACTOR_STORE, 'local_selection': 'confidence-rerank-v1',
+            'transport_relocation': {'live_endpoint': 'http://127.0.0.1:18158/v1'},
+            'case_order': [{'id': row['id'], 'report': row['report'], 'policy_order': list(order)} for row, order in cases]}
+    plan.update(thermal_guard={**timing.THERMAL_DUTY, 'script_sha256': 'a' * 64})
+    pilot = {**plan, 'thermal_guard': {**timing.THERMAL_PILOT_DUTY, 'script_sha256': 'a' * 64}}
+    assert timing.joint_block_width(pilot) == 32
+    for changed in ({'joint_workers': 6}, {'transport_relocation': None}):
+        with pytest.raises(ValueError, match='frozen rolling thermal protocol'):
+            timing.joint_block_width({**pilot, **changed})
+    with ExitStack() as resources:
+        timing.joint_shard(args, tmp_path, resources, plan, cases)
+    with ExitStack() as resources, pytest.raises(ValueError, match='Frozen request differs'):
+        timing.joint_shard(args, tmp_path, resources, pilot, cases)
+
+
 def test_joint_shard_preserves_legacy_plan_and_rejects_wave_mixing(timing, question, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'fcntl', SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=lambda *_: None))
     ns = tmp_path / 'timed'

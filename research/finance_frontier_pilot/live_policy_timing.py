@@ -55,6 +55,8 @@ ISOLATED_ACTOR_STORE = 'per-role-per-block-slot-xdg-v1'
 BUN_STARTUP_RECOVERY = 'bun-sigtrap-empty-raw-v1'
 THERMAL_DUTY = {'schema': 'gb10-pre-arm-thermal-duty-v1', 'max_work_seconds': 2700,
                 'cooldown_seconds': 900, 'stable_seconds': 180}
+THERMAL_PILOT_DUTY = {**THERMAL_DUTY, 'schema': 'gb10-pre-arm-thermal-pilot-v1',
+                      'cooldown_seconds': 300, 'unsafe_cooldown_seconds': 900}
 LEGACY_SERIAL_DRIVERS = {
     '427de38a89e70075940a4e1dc79f6cb27fd03e177d121ae78d1bcd4bc6c200b4',
     '8a9cbec1f2d5e1ee368b783dec372d2cf863414d71a3d9f10f7f636ef636a55a',
@@ -571,29 +573,52 @@ def steady_arm(pool, block, policy, measure, workers, campus_lock):
 def thermal_arm_guard(script, log, profile):
     """Return a gate that runs while the previous arm is drained and before the next is admitted."""
     last_cooled = None
+    unsafe_wait = profile.get('unsafe_cooldown_seconds')
+    telemetry = ['--nvidia-smi-telemetry'] if unsafe_wait is not None else []
+    command = [sys.executable, str(script)]
+
+    def cool(seconds):
+        subprocess.run([*command, 'cooldown', '--seconds', str(seconds), '--stable-seconds',
+                        str(profile['stable_seconds']), '--log', str(log), *telemetry], check=True)
 
     def before_arm():
         nonlocal last_cooled
         started = monotonic()
         if digest_file(script) != profile['script_sha256']:
             raise RuntimeError('Thermal monitor differs from the frozen script')
-        command = [sys.executable, str(script)]
         reason = None
+        seconds = profile['cooldown_seconds']
         if last_cooled is None:
             reason = 'initial'
         elif started - last_cooled >= profile['max_work_seconds']:
             reason = 'interval'
-        else:
-            sample = subprocess.run([*command, 'sample'], capture_output=True, timeout=30)
+        if unsafe_wait is not None or reason is None:
+            sample = subprocess.run([*command, 'sample', *telemetry], capture_output=True, timeout=30)
             if sample.returncode in (1, 2):
-                reason = 'not_ready'
+                reason = reason or 'not_ready'
             else:
                 sample.check_returncode()
+            if unsafe_wait is not None:
+                with log.open('ab') as stream:
+                    stream.write(sample.stdout)
+                if sample.returncode == 2:
+                    seconds = unsafe_wait
         if reason is not None:
-            subprocess.run([*command, 'cooldown', '--seconds', str(profile['cooldown_seconds']),
-                            '--stable-seconds', str(profile['stable_seconds']), '--log', str(log)], check=True)
+            short_wait = unsafe_wait is not None and seconds < unsafe_wait
+            log_offset = log.stat().st_size if short_wait else None
+            cool(seconds)
+            if short_wait:
+                with log.open('rb') as stream:
+                    stream.seek(log_offset)
+                    samples = [json.loads(line)['status'] for line in stream]
+                if not samples or any(status not in ('READY', 'COOLING') for status in samples):
+                    seconds = unsafe_wait
+                    cool(seconds)
             last_cooled = monotonic()
-        return {'thermal_wait_seconds': monotonic() - started, 'thermal_cooldown_reason': reason}
+        receipt = {'thermal_wait_seconds': monotonic() - started, 'thermal_cooldown_reason': reason}
+        if unsafe_wait is not None:
+            receipt['thermal_cooldown_seconds'] = seconds if reason is not None else None
+        return receipt
 
     return before_arm
 
@@ -895,8 +920,12 @@ def joint_block_width(plan):
         raise ValueError('Local Bun startup recovery requires the frozen rolling timing protocol')
     if 'thermal_guard' in plan:
         thermal = plan['thermal_guard']
+        profiles = (THERMAL_DUTY,)
+        if workers == 4 and steady == 32 and plan.get('transport_relocation') is not None:
+            profiles += (THERMAL_PILOT_DUTY,)
         if (steady is None or not isinstance(thermal, dict)
-                or thermal != {**THERMAL_DUTY, 'script_sha256': thermal.get('script_sha256')}
+                or not any(thermal == {**profile, 'script_sha256': thermal.get('script_sha256')}
+                           for profile in profiles)
                 or not re.fullmatch(r'[0-9a-f]{64}', str(thermal.get('script_sha256')))):
             raise ValueError('Thermal guard requires the exact frozen rolling thermal protocol')
     if steady is not None or plan.get('schema') == JOINT_STEADY_PLAN:
@@ -996,6 +1025,13 @@ def joint_history(shards, plan, plan_hash):
                                 or 'thermal_cooldown_reason' not in batch
                                 or batch['thermal_cooldown_reason'] not in (None, 'initial', 'interval', 'not_ready')):
                             raise ValueError('A thermal timing arm requires its pre-admission wait receipt')
+                        thermal = plan['thermal_guard']
+                        if thermal['schema'] == THERMAL_PILOT_DUTY['schema']:
+                            waits = (thermal['cooldown_seconds'], thermal['unsafe_cooldown_seconds'])
+                            expected = (None,) if batch['thermal_cooldown_reason'] is None else waits
+                            if ('thermal_cooldown_seconds' not in batch
+                                    or batch['thermal_cooldown_seconds'] not in expected):
+                                raise ValueError('A thermal pilot arm requires its actual cooldown setting')
                 buffer.append(row)
                 if len(buffer) == size:
                     if plan.get('transport_relocation') is not None:
@@ -1247,7 +1283,9 @@ def run(args, benchmark, ledger_root):
                 steady_profile['local_startup_recovery'] = BUN_STARTUP_RECOVERY
             thermal_script = getattr(args, 'thermal_guard_script', None)
             if thermal_script is not None:
-                steady_profile['thermal_guard'] = {**THERMAL_DUTY, 'script_sha256': digest_file(thermal_script)}
+                duty = (THERMAL_PILOT_DUTY if getattr(args, 'thermal_cooldown_seconds', 900) == 300
+                        else THERMAL_DUTY)
+                steady_profile['thermal_guard'] = {**duty, 'script_sha256': digest_file(thermal_script)}
             if steady is not None:
                 slots = {4: 'Four', 6: 'Six', 8: 'Eight'}[workers]
                 plan.update(schema=JOINT_STEADY_PLAN, **steady_profile,
@@ -1382,6 +1420,8 @@ def main():
                         help='Allow one traced local Bun startup retry in a fresh rolling timing namespace')
     parser.add_argument('--thermal-guard-script', type=Path,
                         help='Cool and verify GB10 between measured arms in a fresh rolling timing namespace')
+    parser.add_argument('--thermal-cooldown-seconds', type=int, choices=(300, 900), default=900,
+                        help='Minimum normal cooldown. Use 300 only for an isolated four-slot 32-question pilot')
     parser.add_argument('--compact-container', help='Verified running Docker container ID for optional compact policies')
     parser.add_argument('--upstream', type=Path)
     parser.add_argument('--author-deps', dest='author_dependency_path', type=Path)
@@ -1392,6 +1432,8 @@ def main():
             or args.joint_steady_block != 32 or args.thermal_guard_script is None
             or not args.joint_reference_profile.is_file()):
         parser.error('--joint-reference-profile requires four-slot thermal joint timing and a frozen profile file')
+    if args.thermal_cooldown_seconds == 300 and (args.joint_reference_profile is None or args.cases != 32):
+        parser.error('300-second thermal cooldown requires an isolated four-slot 32-question timing pilot')
     if args.joint_workers > 1 and not args.joint_gate:
         parser.error('--joint-workers above one requires --joint-gate')
     if args.joint_isolated_actor_slots and (not args.joint_gate or args.joint_workers <= 1):
