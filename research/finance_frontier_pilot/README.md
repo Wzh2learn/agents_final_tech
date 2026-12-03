@@ -374,7 +374,7 @@ FinQA 的 5 道直跑成败变化题中，3 道在正常生成结束后出现可
 
 历史六槽首块中，CAR 和两种 BudgetVerify 合计占采集时间的 68.0%，140 次本地调用的模型步骤占调用墙时的 98.6%。[缓存去重工具](compact_timing_caches.py)将该块的磁盘占用从 24,676 降至 8,220 MiB，32 道配对题的八臂分数及墙时复算一致。另两个关闭分片实测释放 30.09 GiB，评分、计时及配置一致。多分片入口 `compact_timing_caches.py --namespace PATH --from-offset N` 默认预览，`--apply` 只处理已验收且无计时写入的字节相同的 npm 缓存。
 
-复核两库各 96 道归档中 CAR 与两种 BudgetVerify 的 784 次本地调用。所有用量回执的 reasoning token 字段为零，但原始 OpenCode 流均有 reasoning 事件。按原始时间戳，CAR 和 BudgetVerify 首答的该阶段约占单步总时长 98.5%，CAR 诊断约占 96.3%–96.6%。636 次发出可见文本的调用从最后一段文本结束到生成完成合计仅 19.78 秒，单次最多 73 毫秒。按已交付答案截尾没有实质提速空间，这些比例衡量事件时长。见 GB10 `analysis/joint_pareto_thermal_v4/verified_baseline_output_phases_v1.{py,json}`。
+复核两库各 96 道归档中 CAR 与两种 BudgetVerify 的 784 次本地调用。所有用量回执的 reasoning token 字段为零，但原始 OpenCode 流均有 reasoning 事件。使用同一 ODA 分词器分别重算推理与可见输出，与原始计费输出相比每次相差至多 7 tokens；CAR 和 BudgetVerify 首答约 98.4%–98.6% 的输出来自推理段，计费总量已包含这部分。按原始时间戳，首答推理约占单步总时长 98.5%，CAR 诊断约占 96.3%–96.6%。636 次可见输出结束到生成完成合计仅 19.78 秒，单次最多 73 毫秒。按已交付答案截尾没有实质提速空间。见 GB10 `analysis/joint_pareto_thermal_v4/verified_baseline_output_phases_v1.{py,json}`。
 
 12 月 3 日复查两库六个已验收块，去重后单块 6.10–9.24 GiB。按中位数和最大块外推，59 块约需 447 或 545 GiB，检查时可用约 983 GiB。四槽续采在每次预约验收和 27B 恢复后处理重复缓存，失败分片和新权重占用另计。
 
