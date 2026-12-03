@@ -1,7 +1,7 @@
 # Run with Windows PowerShell 5.1 in the signed-in user's session.
 param(
     [switch]$BoundedAdmission,
-    [ValidateRange(1, 2)][int]$BoundedVersion = 1
+    [ValidateRange(1, 3)][int]$BoundedVersion = 1
 )
 
 if ($PSBoundParameters.ContainsKey('BoundedVersion') -and -not $BoundedAdmission) {

@@ -306,7 +306,11 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 12 月 4 日 01:53，分组温控 v1 试跑在首个计时请求之前因引擎日志多出一个成功生成请求而退出，现场无温控硬停，验收 0 题，27B 已恢复。v2 在冷却后从系统分配新的本机端口，要求引擎零生成入场并逐块对账。成功后，全量队列从该试跑回执读取同一端口。v2 准备冷却至少 300 秒，连续达标 180 秒，硬停规则沿用。两个命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v2`。试跑回执在既有队列下的 `joint_timing_tatqa_k4_bounded_thermal_v2/`，验收后自动接续 `serving/official_k4_bounded_thermal_v2/`。v1 全部回执保留。
 
-已登录的 Windows 用户可用 Windows PowerShell 5.1 启动[阶段提醒](../../scripts/research/watch_finance_milestones.ps1)，传入 `-BoundedAdmission -BoundedVersion 2` 监听现役队列。它用一次 SSH 连接监听结束回执，本机提醒与日志独立于 GB10 的运行和温控。v2 日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v2.log`。
+已登录的 Windows 用户可用 Windows PowerShell 5.1 启动[阶段提醒](../../scripts/research/watch_finance_milestones.ps1)，传入 `-BoundedAdmission -BoundedVersion 2` 监听 v2 队列。它用一次 SSH 连接监听结束回执，本机提醒与日志独立于 GB10 的运行和温控。v2 日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v2.log`。
+
+12 月 4 日，v2 首两组 `deepseek-direct` 执行后，机内热点约 49°C、GPU 46°C，入场温度合格，仍触发固定间隔冷却。用两库各三个已验收块回放四题一组的调度，在温度采样均合格的假设下，只豁免纯云端组的间隔等待，FinQA 每块平均可省 30–50 分钟，TAT-QA 可省 35–55 分钟。两档用归档请求耗时和归档逐题耗时估算，线上净节省待实测。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_only_interval_replay_v1.json`。
+
+云端等待优化在 `research/finance-k4-cloud-aware`（`c45799ac`），本机 61 项测试通过。仅 DeepSeek 直跑和两个固定云端级联可以在温度达标时豁免间隔等待。本地组、首次冷却和硬停阈值沿用。v3 使用独立的实测命名空间。队列 `handoff_v2_to_v3.log` 记录切换，控制程序在云端请求排空且没有已验收题的冷却窗口保存原回执，待 v2 退出并核对账本后再启动 v3。阶段提醒参数为 `-BoundedAdmission -BoundedVersion 3`。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
