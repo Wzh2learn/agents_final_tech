@@ -50,7 +50,7 @@
 
 隔离于拟合来源的 TRAIN240 对照使用统一编译口径。复用 18 条同提示教师回执，补采 31 条并核对账本，新增 61,206 tokens。两组均各接管 36 次时，一致性门控与 Risk 为 199/240、196/240，总用量为 330,964、316,129。按每组共同 token 上限截断，两者均为 196/240。独立 Hard112 中，TAT-QA 同为 86/96，FinQA 为 10/16、11/16。等调用数时，一致性门控独选的 13 题比 Risk 独选的 13 题多用 14,835 tokens，其中 10,356 来自教师输出。该对照针对接管决策，沿用冻结门控。见 `analysis/train_risk_union_v1/live/{report,exclusive_route_cost}.json`。
 
-复用完整的 240 条同提示教师回执，在同一紧凑首答上对照作者 Cascade Routing。用 TRAIN128 中按来源分组的 96 题拟合、32 题选成本点，独立 Hard112 上，一致性门控为 98/112、11 次接管、141,494 tokens，作者 CodeMath 估计器为 98/112、10 次、143,869 tokens，配对各赢 2 题。换用已实现的执行特征估计器时，作者路由为 97/112、22 次、157,661 tokens。两组作者路由改用共同的可执行采纳规则，正确数均不变。该对照强制使用相同本地首答，冻结后复用教师结果，未测墙时。见 GB10 `analysis/train_full_teacher_v1/matched_author_cascade_v1.{py,json}`。
+复用完整的 240 条同提示教师回执，在同一紧凑首答上对照作者 Cascade Routing。用 TRAIN128 中按来源分组的 96 题拟合、32 题选成本点，独立 Hard112 上，一致性门控为 98/112、11 次接管、141,494 tokens，作者 CodeMath 估计器为 98/112、10 次、143,869 tokens。分库同为 FinQA 11/16、TAT-QA 87/96，逐题各赢 2 道 TAT-QA；一致性门控在 FinQA 少用 3,634 tokens，在 TAT-QA 多用 1,259 tokens。两种门控的接管交集 2 题和并集 19 题事后回放均得 98/112。换用已实现的执行特征估计器时，作者路由为 97/112、22 次、157,661 tokens。两组作者路由改用共同的可执行采纳规则，正确数均不变。该对照强制使用相同本地首答，冻结后复用教师结果，未测墙时。见 GB10 `analysis/train_full_teacher_v1/matched_author_cascade_v1.{py,json}`。
 
 128 道 TRAIN 校准题上，保留一致答案、分歧时选可执行候选中最低 token 置信度最高者，从四采样多数投票的 91 提至 94（R4/H1），贪心为 92。冻结规则后，在独立的 112 道 TRAIN 题上，FinQA 为 10/16，较多数投票持平，TAT-QA 从 82 提至 86/96（R4/H0），与贪心答对同一批题。复用官方四候选得到 FinQA 813→821（R28/H20）、TAT-QA 592→604（R17/H5）。全部正确性变化落在原定接管集合内。用同一批新教师回执，最终从 866→867、618→621（R3/H0）。实际调用数和 tokens 相同。见 `serving/confidence_recheck_v1/` 和 `analysis/confidence_official_replay_v1/`。
 
