@@ -22,6 +22,7 @@ python="$main/venv/bin/python"
 plot_python=${FINANCE_PLOT_PYTHON:-$HOME/miniconda3/envs/nlp/bin/python}
 private="$HOME/wzh/research_evidence"
 benchmark="$private/finance_frontier_benchmark_20261120_v2"
+metric="$private/agent_learning_20261030/tools/tatqa/870accc41953dcde885aabeb963d94aabdc0fbc3"
 extensions="$HOME/wzh/external_research_sources/finance_frontier"
 queue="$study/serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control"
 selection="$study/training/scale_4000_v1/fixed_update_extension_v1/ADAPTER_SELECTION_RESULT.json"
@@ -131,4 +132,7 @@ done
 for suffix in _pareto.tsv _pareto_paired.tsv _pareto.pdf _pareto.png; do
     test -s "$operation/official_live$suffix"
 done
+"$python" -B "$driver/joint_risk_replay.py" --benchmark "$benchmark" --finqa "$benchmark/$finqa" \
+    --tatqa "$benchmark/$tatqa" --gate "$gate" --serving-profile "$calibration/serving_profile.json" \
+    --metric-dir "$metric" --output "$operation/official_live_risk.json"
 printf '%s complete\n' "$(date -Iseconds)" >"$operation/status"
