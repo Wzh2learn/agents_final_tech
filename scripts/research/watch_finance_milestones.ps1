@@ -43,6 +43,7 @@ jobs = {
 watch_source_pair = False
 if watch_source_pair:
     jobs["SOURCE"] = jobs["OFFICIAL"]
+    jobs["GREEDY"] = jobs["OFFICIAL"]
 lib = ctypes.CDLL(None, use_errno=True)
 fd = lib.inotify_init1(os.O_CLOEXEC)
 if fd < 0:
@@ -63,6 +64,13 @@ def read_status(name, path):
             if code.isdecimal() and code != "0":
                 return code
         receipt = path / "source_comparison.exit.status"
+    elif name == "GREEDY":
+        run = path / "control_greedy_train240_v1.exit.status"
+        if run.is_file():
+            code = run.read_text().strip()
+            if code.isdecimal() and code != "0":
+                return code
+        receipt = path / "greedy_gate_comparison.exit.status"
     else:
         receipt = path / "exit.status"
     code = receipt.read_text().strip() if receipt.is_file() else ""
@@ -96,7 +104,7 @@ if ($BoundedAdmission) {
 $shown = [System.Collections.Generic.HashSet[string]]::new()
 if (Test-Path -LiteralPath $log) {
     Get-Content -LiteralPath $log | ForEach-Object {
-        if ($_ -match ' (PILOT|SOURCE|OFFICIAL) \d+$') { $null = $shown.Add($Matches[1]) }
+        if ($_ -match ' (PILOT|SOURCE|GREEDY|OFFICIAL) \d+$') { $null = $shown.Add($Matches[1]) }
     }
 }
 
@@ -106,10 +114,11 @@ try {
             -o ServerAliveInterval=20 -o ServerAliveCountMax=3 jinrong-dev-campus python3 -u - |
             ForEach-Object {
                 if ($_ -eq 'READY') { Write-Receipt 'READY' }
-                if ($_ -match '^(PILOT|SOURCE|OFFICIAL) (\d+)$' -and $shown.Add($Matches[1])) {
+                if ($_ -match '^(PILOT|SOURCE|GREEDY|OFFICIAL) (\d+)$' -and $shown.Add($Matches[1])) {
                     $label = switch ($Matches[1]) {
                         'PILOT' { 'TAT-QA pilot' }
                         'SOURCE' { 'Matched training comparison' }
+                        'GREEDY' { 'Single-answer gate comparison' }
                         'OFFICIAL' { 'FinQA / TAT-QA full benchmark' }
                     }
                     $code = $Matches[2]
