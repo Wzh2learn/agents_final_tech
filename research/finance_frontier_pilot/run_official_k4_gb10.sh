@@ -220,6 +220,85 @@ common=(--thermal-guard-script "$guard" --thermal-cooldown-seconds 300 --joint-i
         --benchmark "$benchmark" --joint-workers 4 --joint-steady-block 32 --retry-bun-startup
         --upstream "$extensions/cascade-routing" --author-deps "$extensions/cascade-router-deps"
         --tabfm-checkpoint "$HOME/wzh/models/hf/tabfm-1.0.0-pytorch" --token-cap 12000000 --prior-charged-tokens 60404610)
+
+load_bupt_gateway_key() {
+    if [[ -z ${BUPT_API_KEY:-} ]]; then
+        set +x
+        set -a
+        . "$HOME/.config/jinrong/bupt-api.env" >/dev/null 2>&1
+        set +a
+    fi
+}
+
+overlap_request="$queue/cloud_overlap_trial.request"
+if [[ $label == official_k4_bounded_thermal_v3 && ${chosen[0]} == control && -f $overlap_request ]]; then
+    trial_repo="$HOME/wzh/projects/agents_final_tech_k4_cloud_overlap_trial_v1"
+    trial_namespace=joint_full_timing_tatqa_k4_cloud_overlap_trial_v1
+    trial_label=joint_timing_tatqa_k4_cloud_overlap_trial_v1
+    trial_receipt="$study/serving/$trial_label"
+    trial_driver="$trial_repo/research/finance_frontier_pilot"
+    if [[ $(git -C "$trial_repo" rev-parse HEAD) == "$(<"$overlap_request")"
+            && -z $(git -C "$trial_repo" status --porcelain)
+            && ! -e $benchmark/$trial_namespace && ! -e $trial_receipt && ! -e $budget/gateway_owner.lock ]]; then
+        mv -T -- "$overlap_request" "$operation/cloud_overlap_trial.request"
+        printf '%s %s\n' "$(date -Iseconds)" "$trial_label" >"$operation/status"
+        "$python" -B "$guard" cooldown --seconds 900 --stable-seconds 180 --nvidia-smi-telemetry \
+            --log "$operation/$trial_label.pre_setup.jsonl" 8>&-
+        load_bupt_gateway_key
+        rc=0
+        "$python" -B "$guard" supervise --nvidia-smi-telemetry --log "$operation/$trial_label.supervise.jsonl" \
+            --hold-file "$operation/$trial_label.hold.json" -- \
+            bash "$trial_driver/run_joint_compact_gb10.sh" "$study" "$study/data/official" "$trial_label" \
+            --joint-preference-adapter control --joint-timing --joint-gate "$gate" "${common[@]}" \
+            --thermal-cloud-overlap --dataset tatqa --namespace "$trial_namespace" --offset 0 --cases 32 \
+            --max-posts 256 8>&- || rc=$?
+        printf '%s\n' "$rc" >"$operation/$trial_label.exit.status"
+        [[ ! -e $operation/$trial_label.hold.json ]] || exit 75
+        state=$(cat "$trial_receipt/restore.status" 2>/dev/null || true)
+        [[ $state != thermal-hold ]] || exit 75
+        if [[ $state != ready ]]; then
+            [[ $rc != 0 ]]
+            restored=$(curl -fsS --max-time 3 http://127.0.0.1:8006/v1/models)
+            [[ $restored == *qwen38-27b-fp8* ]]
+        fi
+        [[ ! -e $budget/gateway_owner.lock ]]
+        if ((rc == 0)); then
+            env CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 PYTHONPATH="$trial_driver:$trial_repo:$trial_repo/src" \
+                "$plot_python" -B - "$study" "$benchmark" "$trial_namespace" "$trial_receipt" "$pilot" "$port" "$guard" \
+                >"$operation/cloud_overlap_trial.json.part" 2>"$operation/cloud_overlap_trial.log" 8>&- <<'PY' || rc=$?
+import json
+from pathlib import Path
+import sys
+from benchmark_actions import digest_file, read_panel
+from live_policy_timing import THERMAL_CLOUD_OVERLAP_DUTY
+from resume_k4_official import accepted_prefix, read, verify_advance
+
+study, benchmark, namespace, receipt, pilot, port, guard = sys.argv[1:]
+study, benchmark, receipt, guard = map(Path, (study, benchmark, receipt, guard))
+thermal = {**THERMAL_CLOUD_OVERLAP_DUTY, 'script_sha256': digest_file(guard)}
+prefix = accepted_prefix(benchmark, namespace, 'tatqa', read_panel(study / 'data/official', None),
+                         f'http://127.0.0.1:{port}/v1', thermal)
+verify_advance(prefix, 32, receipt)
+trial = read(prefix.root / 'shards' / '00000' / 'collection.json')
+prior_shard = benchmark / pilot / 'shards' / '00000'
+prior_rows = [json.loads(line) for line in (prior_shard / 'outcomes.jsonl').open()]
+if [row['id'] for row in prior_rows] != [row['id'] for row in prefix.rows]:
+    raise ValueError('The overlap trial must run the exact pilot questions and order')
+print(json.dumps({'scope': 'separate paired-question runs, not a pooled latency estimate',
+                  'cases': len(prefix.rows), 'overlap_seconds': trial['cloud_overlap_seconds'],
+                  'trial_collection_seconds': trial['collection_wall_seconds'],
+                  'v3_collection_seconds': read(prior_shard / 'collection.json')['collection_wall_seconds'],
+                  'campus_posts': trial['campus_posts'],
+                  'campus_debit_including_unknown': trial['campus_debit_including_unknown']}, indent=2))
+PY
+            if ((rc == 0)); then
+                mv -T -- "$operation/cloud_overlap_trial.json.part" "$operation/cloud_overlap_trial.json"
+            fi
+        fi
+        printf '%s\n' "$rc" >"$operation/cloud_overlap_trial.exit.status"
+    fi
+fi
+
 while true; do
     next=$("${resume[@]}" next)
     [[ $next != complete ]] || break
@@ -235,12 +314,7 @@ while true; do
     "$python" -B "$guard" cooldown --seconds 900 --stable-seconds 180 --nvidia-smi-telemetry \
         --log "$operation/$run_label.pre_setup.jsonl" 8>&-
     [[ ! -e $budget/gateway_owner.lock ]]
-    if [[ -z ${BUPT_API_KEY:-} ]]; then
-        set +x
-        set -a
-        . "$HOME/.config/jinrong/bupt-api.env" >/dev/null 2>&1
-        set +a
-    fi
+    load_bupt_gateway_key
     "$python" -B "$guard" supervise --nvidia-smi-telemetry --log "$operation/$run_label.supervise.jsonl" \
         --hold-file "$operation/$run_label.hold.json" -- \
         bash "$driver/run_joint_compact_gb10.sh" "$study" "$study/data/official" "$run_label" \

@@ -44,6 +44,7 @@ watch_source_pair = False
 if watch_source_pair:
     jobs["SOURCE"] = jobs["OFFICIAL"]
     jobs["GREEDY"] = jobs["OFFICIAL"]
+    jobs["OVERLAP"] = jobs["OFFICIAL"]
 lib = ctypes.CDLL(None, use_errno=True)
 fd = lib.inotify_init1(os.O_CLOEXEC)
 if fd < 0:
@@ -71,6 +72,13 @@ def read_status(name, path):
             if code.isdecimal() and code != "0":
                 return code
         receipt = path / "greedy_gate_comparison.exit.status"
+    elif name == "OVERLAP":
+        run = path / "joint_timing_tatqa_k4_cloud_overlap_trial_v1.exit.status"
+        if run.is_file():
+            code = run.read_text().strip()
+            if code.isdecimal() and code != "0":
+                return code
+        receipt = path / "cloud_overlap_trial.exit.status"
     else:
         receipt = path / "exit.status"
     code = receipt.read_text().strip() if receipt.is_file() else ""
@@ -104,7 +112,7 @@ if ($BoundedAdmission) {
 $shown = [System.Collections.Generic.HashSet[string]]::new()
 if (Test-Path -LiteralPath $log) {
     Get-Content -LiteralPath $log | ForEach-Object {
-        if ($_ -match ' (PILOT|SOURCE|GREEDY|OFFICIAL) \d+$') { $null = $shown.Add($Matches[1]) }
+        if ($_ -match ' (PILOT|SOURCE|GREEDY|OVERLAP|OFFICIAL) \d+$') { $null = $shown.Add($Matches[1]) }
     }
 }
 
@@ -114,11 +122,12 @@ try {
             -o ServerAliveInterval=20 -o ServerAliveCountMax=3 jinrong-dev-campus python3 -u - |
             ForEach-Object {
                 if ($_ -eq 'READY') { Write-Receipt 'READY' }
-                if ($_ -match '^(PILOT|SOURCE|GREEDY|OFFICIAL) (\d+)$' -and $shown.Add($Matches[1])) {
+                if ($_ -match '^(PILOT|SOURCE|GREEDY|OVERLAP|OFFICIAL) (\d+)$' -and $shown.Add($Matches[1])) {
                     $label = switch ($Matches[1]) {
                         'PILOT' { 'TAT-QA pilot' }
                         'SOURCE' { 'Matched training comparison' }
                         'GREEDY' { 'Single-answer gate comparison' }
+                        'OVERLAP' { 'Cloud work during GPU cooldown trial' }
                         'OFFICIAL' { 'FinQA / TAT-QA full benchmark' }
                     }
                     $code = $Matches[2]
