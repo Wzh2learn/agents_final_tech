@@ -170,7 +170,7 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 从完整官方 TAT-QA TRAIN 按来源排除已登记的评测、原始拟合、辅助训练和待测配对后，仅余 33 个来源、64 道算术题。原目标编译器全部拒绝，其中 50 道的标注算式未能解析。仅在训练标注侧规范显式百分号、数量单位、括号、负号和空白后，46 道通过原生执行及官方评分，覆盖 26 个来源（28 道单步、18 道多步）。其中 31 道包含显式百分号。保留为后备监督样本，当前训练和部署配置照常。见 GB10 `analysis/unused_tatqa_train_source_inventory_v1.{py,json,targets.jsonl}`。
 
-在 33 道含显式百分号的训练原题上，小数比例常量和显式逐项除以 100 均得到 31 个通过官方评分的目标，终值与尺度逐题一致，程序总步数分别为 39 和 99。仅删除百分号得到 27 个通过的目标，丢掉小数比例处理可通过的 5 道，另救回 1 道。10 个来源至少有一道通过评分且含可在公开表格中唯一定位的百分比操作数，可用于后续验证数值表达变化与操作数变化。复算未调用模型，见 GB10 `analysis/tatqa_extra_percent_operand_replay_v1.{py,json}`。
+在 33 道含显式百分号的训练原题上，小数比例常量和显式逐项除以 100 均得到 31 个通过官方评分的目标，终值与尺度逐题一致，程序总步数分别为 39 和 99。仅删除百分号得到 27 个通过的目标，丢掉小数比例处理可通过的 5 道，另救回 1 道。另用 10 个尚未参与拟合的来源冻结 30 条诊断输入，每组仅修改一个唯一可定位的表格数值，分别保留原值、等价改写为小数和提高 2 个百分点。30 个参考程序均通过原生评分，值改变前后的答案互换后即使遍历尺度也无法得分。复算未调用模型，见 GB10 `analysis/tatqa_extra_percent_operand_replay_v1.{py,json}` 与 `analysis/tatqa_percent_triplets_v1/`。
 
 独立入口 `research/finance-source-diversity-worker`（`679dbdd4`）已绑定新配对，并在 GB10 运行 `run_joint_compact_gb10.sh STUDY TRAIN194 LABEL --source-diversity-check` 通过核对。训练模式为 `--source-diversity-train new_source` 或 `--source-diversity-train seen_source`，与正式计时共用调度锁并沿用温控及内存保护。评测以 `--source-diversity-adapter ARM` 核对最终权重和冻结的 TRAIN194，每题 n=1、n=4 各一次，每臂对账 388 次本地请求。当前两臂均待 GPU 实测。
 
