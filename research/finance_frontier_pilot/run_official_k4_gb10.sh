@@ -30,14 +30,17 @@ budget="$private/.finance_frontier_campus_budget"
 pilot=joint_full_timing_tatqa_uniform_steady_k4_control_thermal_pilot300_v1
 pilot_label=joint_timing_tatqa_k4_control_cool300_pilot_v1
 thermal_args=()
+port=34641
 if [[ ${FINANCE_K4_BOUNDED_ADMISSION:-0} == 1 ]]; then
-    pilot=joint_full_timing_tatqa_k4_bounded_thermal_v1
-    pilot_label=joint_timing_tatqa_k4_bounded_thermal_v1
+    pilot=joint_full_timing_tatqa_k4_bounded_thermal_v2
+    pilot_label=joint_timing_tatqa_k4_bounded_thermal_v2
     thermal_args=(--thermal-bounded-admission)
+    read -r port <"$queue/$pilot_label/loopback_port"
+    [[ $port =~ ^[1-9][0-9]{3,4}$ ]]
+    ((port >= 1024 && port <= 65535))
 fi
 pilot_receipt="$study/serving/$pilot_label"
 guard="$HOME/wzh/thermal/gb10_thermal_guard.py"
-port=34641
 export GB10_THERMAL_GUARD_SCRIPT="$guard" FINANCE_TIMING_LOOPBACK_PORT="$port"
 export PYTHONPATH="$extensions/budgetverify-tabfm-deps-v1:$driver:$repo:$repo/src"
 

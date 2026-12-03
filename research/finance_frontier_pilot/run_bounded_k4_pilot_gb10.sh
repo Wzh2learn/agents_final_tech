@@ -21,14 +21,17 @@ budget="$private/.finance_frontier_campus_budget"
 queue="$study/serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control"
 control="$study/serving/joint_preference_control_calibration_v1"
 selection="$study/training/scale_4000_v1/fixed_update_extension_v1/ADAPTER_SELECTION_RESULT.json"
-label=joint_timing_tatqa_k4_bounded_thermal_v1
-namespace=joint_full_timing_tatqa_k4_bounded_thermal_v1
+label=joint_timing_tatqa_k4_bounded_thermal_v2
+namespace=joint_full_timing_tatqa_k4_bounded_thermal_v2
+finqa_namespace=joint_full_timing_finqa_k4_bounded_thermal_v2
 receipt="$study/serving/$label"
 operation="$queue/$label"
-export FINANCE_TIMING_LOOPBACK_PORT=34641 GB10_THERMAL_GUARD_SCRIPT="$guard"
+previous="$queue/joint_timing_tatqa_k4_bounded_thermal_v1"
+export GB10_THERMAL_GUARD_SCRIPT="$guard"
 export PYTHONPATH="$extensions/budgetverify-tabfm-deps-v1:$driver:$repo:$repo/src"
 
 [[ ! -e $operation && ! -e $receipt && ! -e $benchmark/$namespace ]]
+[[ -s $previous/exit.status && ! -e $previous/thermal_hold.json ]]
 test -z "$(git -C "$repo" status --porcelain --untracked-files=no)"
 test -s "$guard"
 test -s "$control/train_gate.json"
@@ -62,15 +65,24 @@ trap 'exit 143' TERM
 phase waiting_for_gpu_handoff
 exec 8<>"$queue/supervisor.lock"
 flock -w 600 8
-[[ -s $queue/joint_timing_tatqa_k4_control_cool300_pilot_v1/exit.status ]]
 [[ ! -e $budget/gateway_owner.lock ]]
 test "$(docker inspect --format '{{.State.Running}}' research-qwen27b-current)" = true
 curl -fsS --max-time 8 http://127.0.0.1:8006/metrics |
     awk '/^vllm:num_requests_(running|waiting)\{/{n++; if ($NF!=0) live++} END {exit (n<2 || live)}'
 phase cooling_before_setup
-"$python" -B "$guard" cooldown --seconds 900 --stable-seconds 180 --nvidia-smi-telemetry \
+"$python" -B "$guard" cooldown --seconds 300 --stable-seconds 180 --nvidia-smi-telemetry \
     --log "$operation/pre_setup.jsonl" 8>&-
 [[ ! -e $budget/gateway_owner.lock ]]
+port=$("$python" -B - <<'PY'
+import socket
+
+with socket.socket() as listener:
+    listener.bind(('127.0.0.1', 0))
+    print(listener.getsockname()[1])
+PY
+)
+printf '%s\n' "$port" >"$operation/loopback_port"
+export FINANCE_TIMING_LOOPBACK_PORT="$port"
 set +x
 set -a
 . "$HOME/.config/jinrong/bupt-api.env" >/dev/null 2>&1
@@ -88,7 +100,7 @@ phase timing_32_questions
         --prior-charged-tokens 60404610 --dataset tatqa --namespace "$namespace" --offset 0 --cases 32 \
         --max-posts 256 8>&-
 "$plot_python" -B "$driver/resume_k4_official.py" --benchmark "$benchmark" \
-    --finqa joint_full_timing_finqa_k4_bounded_thermal_v1 --tatqa "$namespace" \
+    --finqa "$finqa_namespace" --tatqa "$namespace" \
     --pilot-namespace "$namespace" --pilot-receipt "$receipt" --port "$FINANCE_TIMING_LOOPBACK_PORT" \
     --thermal-guard "$guard" --reference-profile "$control/serving_profile.json" --gate "$control/train_gate.json" \
     --thermal-bounded-admission next >"$operation/verified_next.txt"
@@ -97,5 +109,4 @@ printf '0\n' >"$operation/exit.status"
 trap - EXIT INT TERM
 exec 8>&-
 exec env FINANCE_K4_BOUNDED_ADMISSION=1 bash "$driver/run_official_k4_gb10.sh" \
-    --run "$study" official_k4_bounded_thermal_v1 \
-    joint_full_timing_finqa_k4_bounded_thermal_v1 "$namespace"
+    --run "$study" official_k4_bounded_thermal_v2 "$finqa_namespace" "$namespace"
