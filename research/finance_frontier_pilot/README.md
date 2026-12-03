@@ -166,7 +166,7 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 独立入口 `research/finance-source-diversity-worker`（`679dbdd4`）已绑定新配对，并在 GB10 运行 `run_joint_compact_gb10.sh STUDY TRAIN194 LABEL --source-diversity-check` 通过核对。训练模式为 `--source-diversity-train new_source` 或 `--source-diversity-train seen_source`，与正式计时共用调度锁并沿用温控及内存保护。评测以 `--source-diversity-adapter ARM` 核对最终权重和冻结的 TRAIN194，每题 n=1、n=4 各一次，每臂对账 388 次本地请求。当前两臂均待 GPU 实测。
 
-GB10 已登记一次性运行窗口。v3 首块验收且恢复 27B 后，先顺序完成两臂训练和 TRAIN194 实测，验证恢复后自动接回全量计时。调度分支为 `research/finance-k4-source-window`（`f8a5dad7`），本机模拟通过普通续跑、两臂完成、失败后恢复及热停四条路径。首块保持运行，计时配置、权重、数据集和门控维持冻结。窗口回执位于 `serving/official_k4_bounded_thermal_v3/`。
+GB10 已登记一次性运行窗口。v3 首块验收且恢复 27B 后，先顺序完成两臂训练和 TRAIN194 实测，验证恢复后自动接回全量计时。调度分支为 `research/finance-k4-source-window`（`85c9e1e4`），本机模拟通过普通续跑、两臂完成、失败后恢复及热停四条路径。复用既有评分器重算 1,164 条历史回执，与原分数一致。新两臂结束后自动生成配对得分和正确候选覆盖，窗口及评分回执位于 `serving/official_k4_bounded_thermal_v3/`。首块保持运行，计时配置、权重、数据集和门控维持冻结。
 
 12 月 3 日，从两库官方 TRAIN 重建来源分组，复核原 3,000 题和两份 1,000 题载体。TRAIN194 选模与 TRAIN128 定门控各有 194、128 个来源组，两者相互独立，且与三份训练载体均无来源交集。换权重沿用 `fixed_update_extension_v1/ADAPTER_SELECTION_PROTOCOL.json` 的预定要求，现用门控的 TRAIN128 定阈值不使用教师评分。完整教师池另有 128 条与现行四槽题面逐字匹配的已计费用量回执，可用来复算接管得失。
 
@@ -335,6 +335,8 @@ v3 已保留首个 `deepseek-direct` 臂的 32 条完成回执。首组冷却后
 截至 12 月 4 日 03:10，v3 已结束的 3 次普通冷却均在约 181 秒达到连续就绪，机内为 48.7–48.8°C。相较约 302 秒的实际放行点，固定等待尾段共约 362 秒。此前四槽热停的机内温度超过 80°C 后约 197 秒首次超过 88°C，因此保留分组排空和超温处置。若测试更短等待，优先只比较普通冷却达到连续稳定后的尾段。现有 v3 配置继续运行，离线记录见 GB10 `analysis/joint_pareto_thermal_v4/early_stable_v3_replay.json`。
 
 12 月 4 日 02:51，v3 首个本地 `joint-compact` 臂已执行完 32 题，随后开始纯云端 `ds-first`。监督器持续读到温度合格。该进展仅覆盖已排空的前两个臂，配对结果统一在整块结束后验收。
+
+对首块已落盘的同题回执做只读复算。本地四采样选答和 DeepSeek 直跑同为 29/32，紧凑级联触发 3 次，救回本地 2 题、错改 0 题，得到 31/32。相对直跑为 R3/H1，用量为 33,318 对 39,029 tokens。复算按冻结门控重放获选程序，逐条核对随机种子、请求、执行得分和校内账本。其余策略和端到端计时仍随完整八臂块统一验收。回执见 `joint_full_timing_tatqa_k4_bounded_thermal_v3/shards/00000/calls/`。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
