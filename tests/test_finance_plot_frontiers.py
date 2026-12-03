@@ -55,7 +55,7 @@ def write_joint_pareto_fixture(plotting, root, monkeypatch, *, timed=3, all_miss
             (shard / path).parent.mkdir(parents=True)
             (shard / path).write_text('{}', encoding='utf-8')
             usage = None if (j == 6 and (i == 2 or all_missing)) else {'total': tokens}
-            call = {'usage': usage, 'elapsed_seconds': .1, 'path': path.as_posix()}
+            call = {'usage': usage, 'elapsed_seconds': (.3 if j == 1 else .1) + .2 * i, 'path': path.as_posix()}
             executable = i < correct or i == 2
             records[name] = {'status': 'complete', 'result': {'strict': executable or (j == 3 and i == 1),
                                                              'executable': executable},
@@ -86,6 +86,10 @@ def test_joint_pareto_matches_all_eight_methods_on_one_usage_cohort(plotting, mo
     compact = rows['joint-compact']
     assert compact['common_request_tokens'] == 20 and compact['timed_total_request_tokens'] == 30
     assert compact['common_mean_wall_seconds'] == 4 and compact['timed_mean_wall_seconds'] == 14
+    assert compact['common_mean_call_seconds'] == pytest.approx(.2)
+    assert compact['timed_mean_call_seconds'] == pytest.approx(.3)
+    assert compact['common_mean_wall_minus_calls_seconds'] == pytest.approx(3.8)
+    assert compact['timed_mean_wall_minus_calls_seconds'] == pytest.approx(13.7)
     assert compact['common_strict_executable'] == 1 and compact['timed_strict_executable'] == 2
     unknown = next(row for row in rows.values() if row['timed_unknown_usage_calls'])
     assert unknown['timed_unknown_usage_questions'] == 1 and unknown['timed_total_request_tokens'] is None
@@ -102,6 +106,8 @@ def test_joint_pareto_matches_all_eight_methods_on_one_usage_cohort(plotting, mo
     assert deepseek['delta_strict_executable_pp'] == -50
     assert deepseek['delta_request_tokens_per_question'] == -20
     assert deepseek['delta_wall_seconds_per_question'] == 1
+    assert deepseek['delta_call_seconds_per_question'] == pytest.approx(-.2)
+    assert deepseek['delta_wall_minus_calls_seconds_per_question'] == pytest.approx(1.2)
     assert deepseek['tokens_ci_lower_per_question'] == -20 and deepseek['wall_ci_upper_seconds_per_question'] == 1
     assert deepseek['point_dominance'] == 'tradeoff'
     assert comparisons['budgetverify-tabfm-compiled']['point_dominance'] == 'tie'

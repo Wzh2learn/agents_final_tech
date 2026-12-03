@@ -456,6 +456,7 @@ def joint_pareto_pairs(rows, points, common, policies):
             'recovered_strict_executable': None, 'harmed_strict_executable': None,
             'delta_strict_pp': None, 'delta_strict_executable_pp': None,
             'delta_request_tokens_per_question': None, 'delta_wall_seconds_per_question': None,
+            'delta_call_seconds_per_question': None, 'delta_wall_minus_calls_seconds_per_question': None,
             'point_dominance': 'unavailable', 'strict_executable_ci_lower_pp': None, 'strict_executable_ci_upper_pp': None,
             'tokens_ci_lower_per_question': None, 'tokens_ci_upper_per_question': None,
             'wall_ci_lower_seconds_per_question': None, 'wall_ci_upper_seconds_per_question': None,
@@ -466,6 +467,7 @@ def joint_pareto_pairs(rows, points, common, policies):
             accuracy = scope['common_strict_executable'] - other['common_strict_executable']
             tokens = scope['common_request_tokens'] - other['common_request_tokens']
             wall = scope['common_mean_wall_seconds'] - other['common_mean_wall_seconds']
+            call_seconds = scope['common_mean_call_seconds'] - other['common_mean_call_seconds']
             gains = (accuracy, -tokens, -wall)
             if not any(gains):
                 dominance = 'tie'
@@ -488,7 +490,8 @@ def joint_pareto_pairs(rows, points, common, policies):
             compare.update(recovered_strict_executable=recovered, harmed_strict_executable=harmed,
                            delta_strict_pp=100 * (scope['common_strict_correct'] - other['common_strict_correct']) / count,
                            delta_strict_executable_pp=100 * accuracy / count, delta_request_tokens_per_question=tokens / count,
-                           delta_wall_seconds_per_question=wall, point_dominance=dominance,
+                           delta_wall_seconds_per_question=wall, delta_call_seconds_per_question=call_seconds,
+                           delta_wall_minus_calls_seconds_per_question=wall - call_seconds, point_dominance=dominance,
                            strict_executable_ci_lower_pp=accuracy_ci[0], strict_executable_ci_upper_pp=accuracy_ci[1],
                            tokens_ci_lower_per_question=tokens_ci[0], tokens_ci_upper_per_question=tokens_ci[1],
                            wall_ci_lower_seconds_per_question=wall_ci[0], wall_ci_upper_seconds_per_question=wall_ci[1])
@@ -556,6 +559,8 @@ def load_joint_pareto(namespace, *, allow_partial=False, paired_rows=None):
             'timed_strict_executable': sum(item[1] for item in arm),
             'timed_strict_executable_accuracy': sum(item[1] for item in arm) / n,
             'timed_mean_wall_seconds': fmean(item[2] for item in arm),
+            'timed_mean_call_seconds': fmean(item[3]['summed_call_seconds'] for item in arm),
+            'timed_mean_wall_minus_calls_seconds': fmean(item[2] - item[3]['summed_call_seconds'] for item in arm),
             'timed_known_request_tokens': known, 'timed_total_request_tokens': None if unknown_calls else known,
             'timed_unknown_usage_questions': sum(item[3]['unknown_usage_calls'] > 0 for item in arm),
             'timed_unknown_usage_calls': unknown_calls,
@@ -564,6 +569,10 @@ def load_joint_pareto(namespace, *, allow_partial=False, paired_rows=None):
             'common_strict_executable_accuracy': sum(item[1] for item in matched) / len(matched) if matched else None,
             'common_request_tokens': sum(item[3]['total_tokens'] for item in matched) if matched else None,
             'common_mean_wall_seconds': fmean(item[2] for item in matched) if matched else None,
+            'common_mean_call_seconds': fmean(item[3]['summed_call_seconds'] for item in matched) if matched else None,
+            'common_mean_wall_minus_calls_seconds': (
+                fmean(item[2] - item[3]['summed_call_seconds'] for item in matched) if matched else None
+            ),
         }
     frontier = three_axis_frontier(policies) if common else set()
     for name, point in policies.items():
