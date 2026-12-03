@@ -240,6 +240,8 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 
 用两库各 96 道已验收题复放一致性门控与 Risk。等接管数时，FinQA 正确数为 73／74（各接管 20 次），TAT-QA 为 82／83（各接管 8 次）。采用共同 token 上限后，TAT-QA 均为 83/96，一致性门控用 102,343 tokens、Risk 用 103,376 tokens。FinQA 结果仍为 73／74。Risk 复算共用实测教师回执，新增推理为零。逐题复算显示，两库各有 4 道相对 DeepSeek 直跑的负例，均为四个本地候选全错且未接管。TRAIN 温度对照结束后，正式队列 `attempts/00005` 从 96／96 沿原配置接续。见 GB10 `accepted_both96_risk.json`、`accepted_both96_error_path.json` 与 `attempts/00004/sampling_handoff.json`。
 
+在同一 96／96 前缀上，改用每题的直跑教师回执作为两条门控的共同池。共同 token 上限下，一致性／Risk 在 FinQA 为 72／73、TAT-QA 为 83／83，与使用实际接管回执优先时的比较方向一致。FinQA 的 20 道原接管题有一条接管回复答对而同提示直跑答错，TAT-QA 的 8 道无正确性翻转。零新增推理，见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both96_risk_direct_pool.json`。两种回放均用真实用量核算。八个在线策略的端到端墙时另见正式计时表。
+
 在上述 192 道已验收题里，固定本地答案及门控，将实际接管的教师回复替换为同一用户提示的 DeepSeek 直跑回复。覆盖 FinQA 20、TAT-QA 8 道接管，冻结级联分别为 73→72 与 82→82。等调用数时，一致性／Risk 在 FinQA 从 73／74 变为 72／73，TAT-QA 仍为 82／83；共同 token 上限下，两者相对排序也未反转。教师用量分别变化 −1,755、+2,798 tokens。该复算记录教师重复作答的变动，不估计端到端墙时。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both96_teacher_repeat.{py,json}`。
 
 12 月 1 日 17:12，FinQA 第四块在 CAR 首轮运行时，机内热点从 48.8°C 的放行读数升至 88.2／88.7°C，温控停止任务。GPU 为 68.0°C，未读到热降频。该块未落盘逐题调用回执或完成结果，正式验收仍为 FinQA 96／TAT-QA 96。记录见 `attempts/00005/` 与 `thermal_hold.json`。另以独立命名空间通过四槽版本的 CPU 预检，待验证实际热表现。六槽、四槽的墙时各自报告。
@@ -282,7 +284,7 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 两库全量按同一权重、端口、门控和温控指纹采集。双块入口只接受两个完整相邻块。从零开始时，FinQA 先做 17 对，再在偏移 1088 和 1120 分别单跑 32、27 题；TAT-QA 做 11 对，在 704 单跑 14 题。尾块仍传 `--cases 32`，由官方分母截短。已有试跑仅在指纹一致时续采。全量导出用同一工作树的 `plot_frontiers.py --joint-pareto FINQA_NAMESPACE TATQA_NAMESPACE --output OUTPUT`，由驱动核对两库完整分母。
 
-全量续采入口在 `research/finance-k4-selected`（`bdb3499d`）。从隔离工作树用 `run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE [CALIBRATION_HANDOFF]` 查看下一块，首块实测验收且 TRAIN194 选模后用 `--run` 开始。入口按选定权重与门控核对现有题序，逐次检查新容器的回执、完整分片和 27B 恢复，再清理关闭分片的重复缓存并续采。两库收齐后沿同一入口导出三轴对比。单块、双块、尾块和中途失败已本机模拟，GB10 已验证试跑未完成时会提前拒绝，真实续采待交接。
+全量续采入口在 `research/finance-k4-selected`（`4ffdf73a`）。从隔离工作树用 `run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE [CALIBRATION_HANDOFF]` 查看下一块，首块实测验收且 TRAIN194 选模后用 `--run` 开始。入口按选定权重与门控核对现有题序，逐次检查新容器的回执、完整分片和 27B 恢复，再清理关闭分片的重复缓存并续采。两库收齐后导出八臂三轴对比，并用该批原生回执输出等接管数及等成本 Risk。单块、双块、尾块和中途失败已本机模拟，GB10 已验证试跑未完成时会提前拒绝，真实续采待交接。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
