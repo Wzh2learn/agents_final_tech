@@ -162,9 +162,9 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 281 对 TAT-QA 题和两臂完全相同的 187 道 FinQA 回放题已在 GB10 分词。两臂各 468 题、117 次更新、240 个微批次，实际填充统一为每臂 502,504 tokens。两臂有效回答监督分别为 13,566 与 13,584 tokens。复用原训练编码和微批次实现，CPU 已逐批核对因果预测位置和共同填充宽度。暖启动指向当前普通续训适配器，载体见 `training/source_diversity_matched_v1/manifest.json`。本次仅准备载体，全量对标占用 GPU，旧 1,000 题启动器仍绑定旧清单。
 
-核对目标程序后，281 对中 202 对的算子序列相同，单步为 33/50、多步为 169/231。两臂算子频数相近，程序组成仍有差异。结果将比较两组固定监督材料，结合候选覆盖和净救回来解释来源差异。Hard380 构造时未取用的 150 个候选来源已全部出现在后续训练或开发面板中，继续使用现有的来源隔离评测。
+在训练开始前，保留全部 281 个新来源和 187 道共同 FinQA 回放，从已核验的 920 道旧来源扩容题中重新匹配控制组。每来源至多一题，所有配对保持步数与尺度一致，算子序列完全一致的配对由 202 增至 279。控制题均未出现在原 3,000 题或当前暖启动续训的题目中。两臂各 117 次更新、240 个微批次、503,106 个等宽填充 tokens，有效监督 13,566／13,611 tokens。新输入与原配对分别保留，见 GB10 `analysis/source_diversity_operator_match_v1.json` 和 `training/source_diversity_operator_match_v1/manifest.json`。Hard380 剩余 150 个候选来源均已用于其后训练或开发面板，评测继续使用既有隔离划分。
 
-独立入口已部署在 `research/finance-source-diversity-worker`（`77dd3d04`）。`run_joint_compact_gb10.sh STUDY TRAIN194 LABEL --source-diversity-check` 已在 GB10 完成 CPU 检查。训练模式为 `--source-diversity-train new_source` 或 `--source-diversity-train seen_source`，与正式计时共用调度锁，拿到后才检查和轮换空闲的 27B。训练沿用已核验的温控与内存保护，结束后恢复 27B。评测模式 `--source-diversity-adapter ARM` 核对最终权重和冻结的 TRAIN194，固定每题 n=1、n=4 各一次，并在封存结果前对账每臂 388 次本地请求。入口已通过 CPU 和锁检查，两臂均待 GPU 实测。
+独立入口 `research/finance-source-diversity-worker`（`679dbdd4`）已绑定新配对，并在 GB10 运行 `run_joint_compact_gb10.sh STUDY TRAIN194 LABEL --source-diversity-check` 通过核对。训练模式为 `--source-diversity-train new_source` 或 `--source-diversity-train seen_source`，与正式计时共用调度锁并沿用温控及内存保护。评测以 `--source-diversity-adapter ARM` 核对最终权重和冻结的 TRAIN194，每题 n=1、n=4 各一次，每臂对账 388 次本地请求。当前两臂均待 GPU 实测。
 
 12 月 3 日，从两库官方 TRAIN 重建来源分组，复核原 3,000 题和两份 1,000 题载体。TRAIN194 选模与 TRAIN128 定门控各有 194、128 个来源组，两者相互独立，且与三份训练载体均无来源交集。换权重沿用 `fixed_update_extension_v1/ADAPTER_SELECTION_PROTOCOL.json` 的预定要求，现用门控的 TRAIN128 定阈值不使用教师评分。完整教师池另有 128 条与现行四槽题面逐字匹配的已计费用量回执，可用来复算接管得失。
 
