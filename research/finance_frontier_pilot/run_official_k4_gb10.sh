@@ -175,6 +175,46 @@ if ((source_window)); then
     "${resume[@]}" next >"$operation/verified_after_source_window.txt"
     flock -n 8
 fi
+
+greedy_request="$queue/greedy_gate_train240_v1.request"
+if [[ $label == official_k4_bounded_thermal_v3 && ${chosen[0]} == control && -f $greedy_request ]]; then
+    greedy_panel="$study/data/greedy_gate_train240_v1"
+    greedy_label=control_greedy_train240_v1
+    greedy_run="$study/serving/$greedy_label"
+    if [[ -s $greedy_panel/source_binding.json && ! -e $greedy_run && ! -e $budget/gateway_owner.lock ]]; then
+        mv -T -- "$greedy_request" "$operation/greedy_gate.request"
+        printf '%s %s\n' "$(date -Iseconds)" "$greedy_label" >"$operation/status"
+        "$python" -B "$guard" cooldown --seconds 300 --stable-seconds 180 --nvidia-smi-telemetry \
+            --log "$operation/$greedy_label.cooldown.jsonl" 8>&-
+        rc=0
+        env -u FINANCE_TIMING_LOOPBACK_PORT -u BUPT_API_KEY "$python" -B "$guard" supervise --nvidia-smi-telemetry \
+            --log "$operation/$greedy_label.supervise.jsonl" --hold-file "$operation/$greedy_label.hold.json" -- \
+            bash "$driver/run_joint_compact_gb10.sh" "$study" "$greedy_panel" "$greedy_label" \
+            --joint-preference-adapter control --n 1 --max-tokens 80 --single-temperature 0 \
+            --seed 20261127 --workers 1 8>&- || rc=$?
+        printf '%s\n' "$rc" >"$operation/$greedy_label.exit.status"
+        [[ ! -e $operation/$greedy_label.hold.json ]] || exit 75
+        restore_state=$(cat "$greedy_run/restore.status" 2>/dev/null || true)
+        [[ $restore_state != thermal-hold ]] || exit 75
+        if [[ $restore_state != ready ]]; then
+            # A preflight can fail before taking the model down. Continue only if it is actually serving.
+            [[ $rc != 0 ]]
+            restored=$(curl -fsS --max-time 3 http://127.0.0.1:8006/v1/models)
+            [[ $restored == *qwen38-27b-fp8* ]]
+        fi
+        [[ ! -e $budget/gateway_owner.lock ]]
+        if ((rc == 0)); then
+            env CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 "$python" -B "$driver/compare_greedy_gate_train.py" \
+                "$study" "$greedy_run" >"$operation/greedy_gate_comparison.json.part" \
+                2>"$operation/greedy_gate_comparison.log" 8>&- || rc=$?
+            if ((rc == 0)); then
+                mv -T -- "$operation/greedy_gate_comparison.json.part" "$operation/greedy_gate_comparison.json"
+            fi
+        fi
+        printf '%s\n' "$rc" >"$operation/greedy_gate_comparison.exit.status"
+    fi
+fi
+
 common=(--thermal-guard-script "$guard" --thermal-cooldown-seconds 300 --joint-isolated-actor-slots
         "${thermal_args[@]}"
         --benchmark "$benchmark" --joint-workers 4 --joint-steady-block 32 --retry-bun-startup
