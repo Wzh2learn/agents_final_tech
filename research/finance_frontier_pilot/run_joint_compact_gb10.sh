@@ -20,6 +20,7 @@ selected_inputs=()
 source_arm=
 source_eval_arm=
 source_experiment=0
+source_fit="$study/training/source_diversity_operator_match_v1"
 case ${1:-} in
     --source-diversity-check)
         [[ $# == 1 ]]
@@ -73,7 +74,7 @@ if [[ -n $source_arm || -n $source_eval_arm ]]; then
         exit 75
     fi
     if [[ -n $source_arm ]]; then
-        test ! -e "$study/training/source_diversity_matched_v1/$source_arm/run"
+        test ! -e "$source_fit/$source_arm/run"
         "$python" -B "$driver/run_source_diversity_train.py" "$study" check
         preference_arm=control
         train="$study/training/semantic_joint_preference_run_v1/control/run"
@@ -87,7 +88,7 @@ if [[ -n $source_arm || -n $source_eval_arm ]]; then
             exit 2
         fi
         adapter=$("$python" -B "$driver/run_source_diversity_train.py" "$study" adapter "$source_eval_arm")
-        train="$study/training/source_diversity_matched_v1/$source_eval_arm/run"
+        train="$source_fit/$source_eval_arm/run"
         set -- --n 1 4 --workers 4 --max-tokens 80
     fi
 fi
@@ -558,7 +559,7 @@ PY
                 lslocks -rn -o PID,PATH | awk -v lock="$lock" '$2==lock{held=1} END{exit !held}'; then
             printf 'ready\n' >"$out/restore.status"
             if [[ -n $source_arm ]]; then
-                source_result="$study/training/source_diversity_matched_v1/$source_arm/run"
+                source_result="$source_fit/$source_arm/run"
                 if [[ -s $source_result/RESULT.json ]]; then
                     mkdir -p "$source_result/restore_teacher" &&
                         printf 'ready\n' >"$source_result/restore_teacher/status" || exit 1

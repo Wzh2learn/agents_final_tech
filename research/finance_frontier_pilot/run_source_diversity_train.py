@@ -9,22 +9,25 @@ import os
 from pathlib import Path
 import sys
 
+from scoring import parse_dsl
+from table_scope_replay import parse_call, split_items
+
 
 ARMS = ('new_source', 'seen_source')
-FIT = Path('training/source_diversity_matched_v1')
-SELECTION = Path('analysis/source_diversity_matched_train_v1.json')
+FIT = Path('training/source_diversity_operator_match_v1')
+SELECTION = Path('analysis/source_diversity_operator_match_v1.json')
 SERVING = Path('serving/joint_preference_control_calibration_v1/serving_profile.json')
 WARM = Path('training/semantic_joint_preference_run_v1/control/run/adapter_0256')
 DRIVER = Path('training/scale_4000_v1/fixed_update_extension_v1/train_matched.py')
 TRAIN194 = Path('analysis/semantic_pair_extension_v1/panel')
 EVAL_PROTOCOL = Path('analysis/semantic_joint_preference_run_v1/EVAL_PROTOCOL.json')
-MANIFEST_SHA256 = 'cdf38c2807022ab85ea35f33ebf7d9d48d55c9f9e77224f2d412d9b97b55e0f4'
-SELECTION_SHA256 = 'e375be5f27e6d6aa7c4a5ee2a86bbbad87409294d0f2e31a3726340e81931a51'
+MANIFEST_SHA256 = 'a09546f40f86a1e3b86c9d960a073e36877d597c7a67a0b699a447e972d9cb45'
+SELECTION_SHA256 = '5b68fa928b3d38aa9005751572ad300905ac96ba758a6ee42aef4e35ad932986'
 SERVING_SHA256 = 'dd7d0e17b3be1a254ed188c5482e827525668a43837c264c266b88904de883fa'
 DRIVER_SHA256 = 'b06d02d6d83ccc87181591b0980405d75a552f7f65996e9d5a6c560db48ae927'
 EVAL_PROTOCOL_SHA256 = '4f70837ea0b089a0c552bf5579c95b1b09fbbfab1c3d60154dbe4be8115b0126'
 COUNTS = {'finqa': 187, 'tatqa': 281}
-STEPS, PER_STEP, MICROBATCHES, PADDED = 117, 4, 240, 502504
+STEPS, PER_STEP, MICROBATCHES, PADDED = 117, 4, 240, 503106
 STATUS = 'TRAINED_ODA_JOINT_COMPACT_FIXED_UPDATE'
 TOTAL_FIELDS = ('examples', 'optimizer_updates', 'sequence_tokens', 'supervised_tokens',
                 'microbatches', 'padded_forward_tokens')
@@ -67,21 +70,27 @@ def read_arm(root, arm, manifest, eos):
 
 
 def verify_pairs(targets, rows, selection):
-    tatqa = iter(selection['pairs'])
+    tatqa = {pair['new']: pair for pair in selection['pairs']}
+    require(len(tatqa) == len(selection['pairs']) == COUNTS['tatqa'], 'Expected one pair per new TAT-QA source')
+    exact = 0
     for index, (new, seen) in enumerate(zip(*targets, strict=True)):
         require(new['dataset'] == seen['dataset'], 'Paired datasets differ')
         if new['dataset'] == 'finqa':
             require(new == seen and rows[ARMS[0]][index] == rows[ARMS[1]][index],
                     'The shared FinQA replay differs between arms')
             continue
-        pair = next(tatqa, None)
-        require(pair is not None and new['id'] == pair['source_independent_id']
-                and seen['id'] == pair['source_repeated_id']
-                and new['source_group'] != seen['source_group'] and new['depth'] == seen['depth']
-                and [new['steps'], new['target'].rsplit('Final scale: ', 1)[-1]] == pair['signature']
-                and seen['target'].rsplit('Final scale: ', 1)[-1] == pair['signature'][1],
-                'TAT-QA source match, depth, or target scale differs')
-    require(next(tatqa, None) is None, 'Source selection contains an unpaired TAT-QA row')
+        pair = tatqa.pop(new['id'], None)
+        require(pair is not None and seen['id'] == pair['seen'] and seen['source_group'] == pair['seen_group']
+                and new['source_group'] != seen['source_group'] and new['depth'] == seen['depth'],
+                'TAT-QA source match or depth differs')
+        for item, key in ((new, 'new_ops'), (seen, 'seen_ops')):
+            declaration = parse_dsl(item['target'])
+            operators = [parse_call(step)[0] for step in split_items(declaration['program'])]
+            require(len(operators) == pair['steps'] and operators == pair[key] and declaration['scale'] == pair['scale'],
+                    f'TAT-QA target program or scale differs at {item["id"]}')
+        exact += pair['new_ops'] == pair['seen_ops']
+    require(not tatqa and exact == selection['exact_step_scale_operator_sequence'] == 279,
+            'TAT-QA operator sequence match count differs')
     groups = [{row['source_group'] for row in arm if row['dataset'] == 'tatqa'} for arm in targets]
     require(all(len(group) == COUNTS['tatqa'] for group in groups) and groups[0].isdisjoint(groups[1]),
             'TAT-QA source groups overlap or repeat')
@@ -115,12 +124,13 @@ def verify_schedule(manifest, rows):
 def check(study):
     root = study / FIT
     manifest = json.loads(read_bound(root / 'manifest.json', MANIFEST_SHA256))
-    require(manifest['schema'] == 'joint-compact-source-diversity-cpu-v1'
+    require(manifest['schema'] == 'joint-compact-source-operator-match-cpu-v1'
             and manifest['status'] == 'CPU_CARRIERS_AND_SHARED_BATCHES_VALIDATED'
             and manifest['counts'] == COUNTS and manifest['examples_per_update'] == PER_STEP
             and manifest['optimizer_updates_per_arm'] == STEPS and manifest['shared_microbatches'] == MICROBATCHES
             and manifest['padded_sequence_tokens_per_arm'] == PADDED and manifest['seed'] == 17
-            and Path(manifest['selection']) == SELECTION and Path(manifest['frozen_warm_serving_profile']) == SERVING
+            and Path(manifest['selection']) == SELECTION and manifest['selection_sha256'] == SELECTION_SHA256
+            and manifest['operator_match_pairs'] == 279 and Path(manifest['frozen_warm_serving_profile']) == SERVING
             and Path(manifest['warm_adapter']) == WARM
             and set(manifest['files']) == {f'{arm}_{kind}.jsonl' for arm in ARMS for kind in ('targets', 'encoded')},
             'The source-diversity CPU manifest does not match the frozen recipe')
