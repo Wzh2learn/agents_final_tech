@@ -17,7 +17,28 @@ train="$original_train"
 plan_arm=
 preference_arm=
 selected_inputs=()
+source_arm=
 case ${1:-} in
+    --source-diversity-check)
+        [[ $# == 1 ]]
+        exec "$python" -B "$driver/run_source_diversity_train.py" "$study" check
+        ;;
+    --source-diversity-train)
+        source_arm=${2:-}
+        [[ $# == 2 && ( $source_arm == new_source || $source_arm == seen_source ) ]]
+        shift 2
+        source_queue="$study/serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/supervisor.lock"
+        test -f "$source_queue"
+        exec {source_scheduler}<>"$source_queue"
+        if ! flock -n "$source_scheduler"; then
+            echo 'The official timing scheduler currently owns the research slot.' >&2
+            exit 75
+        fi
+        test ! -e "$study/training/source_diversity_matched_v1/$source_arm/run"
+        "$python" -B "$driver/run_source_diversity_train.py" "$study" check
+        preference_arm=control
+        train="$study/training/semantic_joint_preference_run_v1/control/run"
+        ;;
     --hard-adapter)
         shift
         train="$study/training/hard_adapt_v1/run"
@@ -391,6 +412,14 @@ active_out=$out
 hold_file=${GB10_THERMAL_HOLD_FILE:-}
 start_unconfirmed=0
 restore_cooldown=0
+source_supervisor=
+if [[ -n $source_arm ]]; then
+    export GB10_THERMAL_GUARD_SCRIPT="$HOME/wzh/thermal/gb10_thermal_guard.py"
+    export GB10_THERMAL_HOLD_FILE="$out/training.hold.json"
+    hold_file=$GB10_THERMAL_HOLD_FILE
+    "$python" -B "$GB10_THERMAL_GUARD_SCRIPT" cooldown --seconds 300 --stable-seconds 180 \
+        --nvidia-smi-telemetry --log "$out/training_preload.jsonl"
+fi
 
 no_thermal_hold() {
     if [[ -e $hold_file || -L $hold_file ]]; then
@@ -437,6 +466,17 @@ cleanup() {
     rc=$?
     trap - EXIT INT TERM
     set +e
+    if [[ -n $source_supervisor ]]; then
+        if [[ -n $watcher ]]; then
+            kill "$watcher" 2>/dev/null
+            wait "$watcher" 2>/dev/null
+            watcher=
+        fi
+        kill -TERM "$source_supervisor" 2>/dev/null
+        wait "$source_supervisor"
+        if [[ $? == 75 ]]; then rc=75; fi
+    fi
+    if [[ -n $source_arm && ( $rc == 130 || $rc == 143 ) ]]; then restore_cooldown=1; fi
     if ((two_blocks)); then
         trap '' INT TERM
         if ((start_unconfirmed || rc == 130 || rc == 143)); then restore_cooldown=1; fi
@@ -471,6 +511,7 @@ PY
         fi
         (
             cd "$lease_repo" || exit 1
+            if [[ -n $source_arm ]]; then exec {source_scheduler}>&-; fi
             export PYTHONPATH="$lease_repo/research/finance_frontier_pilot:$lease_repo:$lease_repo/src"
             nohup setsid "$python" -u -B "$out/restore_teacher/restore.py" \
                 </dev/null >"$out/restore.log" 2>&1 &
@@ -493,9 +534,62 @@ exec 9<>"$lock"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 if ((two_blocks || ${#selected_inputs[@]})); then no_thermal_hold; fi
-kill -TERM "$guard"
+if [[ -n $source_arm ]]; then
+    no_thermal_hold
+    metrics=$(curl -fsS --max-time 8 http://127.0.0.1:8006/metrics)
+    awk '/^vllm:num_requests_(running|waiting)\{/{n++; if ($NF!=0) live++} END {exit (n<2 || live)}' <<<"$metrics"
+    [[ $(lslocks -rn -o PID,PATH | awk -v lock="$lock" '$2==lock{print $1}') == "$guard" ]]
+    "$python" -B - "$guard" "$teacher" "$restore_script" <<'PY'
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+
+pid, container, restore = sys.argv[1:]
+proc = Path('/proc') / pid
+state = json.loads((Path.home() / 'wzh/research_evidence/agent_learning_20261030/research_services/gpu_guard_current.json').read_text())
+fd = os.pidfd_open(int(pid))
+try:
+    if (proc.stat().st_uid != os.getuid() or state['pid'] != int(pid)
+            or state['status'] != 'GUARDING' or state['container_id'] != container
+            or state['boot_id'] != Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+            or str(state['start_ticks']) != (proc / 'stat').read_text().rsplit(')', 1)[1].split()[19]
+            or os.fsencode(restore) not in (proc / 'cmdline').read_bytes().split(b'\0')):
+        raise SystemExit('Current teacher guard ownership could not be verified')
+    signal.pidfd_send_signal(fd, signal.SIGTERM)
+finally:
+    os.close(fd)
+PY
+else
+    kill -TERM "$guard"
+fi
 flock -w 100 9
 [[ $(docker inspect --format '{{.State.Running}}' "$teacher" 2>/dev/null || true) != true ]]
+
+if [[ -n $source_arm ]]; then
+    awk '/^MemAvailable:/{exit ($2<50331648)}' /proc/meminfo
+    flock -u 9
+    FINANCE_SOURCE_DIVERSITY_COORDINATOR=1 "$python" -B "$GB10_THERMAL_GUARD_SCRIPT" supervise \
+        --log "$out/training_supervise.jsonl" --hold-file "$hold_file" --nvidia-smi-telemetry -- \
+        "$python" -B -u "$driver/run_source_diversity_train.py" "$study" train "$source_arm" \
+        >"$out/train.log" 2>&1 {source_scheduler}>&- 9>&- &
+    source_supervisor=$!
+    (
+        while sleep 5; do
+            if ! awk '/^MemAvailable:/{exit ($2<33554432)}' /proc/meminfo; then
+                printf '%s\n' 'Source-diversity training stopped below the 32 GiB RAM reserve.' >&2
+                kill -TERM "$source_supervisor" 2>/dev/null || true
+                break
+            fi
+        done
+    ) {source_scheduler}>&- 9>&- &
+    watcher=$!
+    status=0
+    wait "$source_supervisor" || status=$?
+    source_supervisor=
+    exit "$status"
+fi
 
 start_compact() {
     active_out=$1
