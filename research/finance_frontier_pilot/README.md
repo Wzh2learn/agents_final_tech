@@ -336,7 +336,7 @@ v3 已保留首个 `deepseek-direct` 臂的 32 条完成回执。首组冷却后
 
 12 月 4 日 02:51，v3 首个本地 `joint-compact` 臂已执行完 32 题，随后开始纯云端 `ds-first`。监督器持续读到温度合格。该进展仅覆盖已排空的前两个臂，配对结果统一在整块结束后验收。
 
-对首块已落盘的同题回执做只读复算。本地四采样选答和 DeepSeek 直跑同为 29/32，紧凑级联触发 3 次，救回本地 2 题、错改 0 题，得到 31/32。相对直跑为 R3/H1，用量为 33,318 对 39,029 tokens。复算按冻结门控重放获选程序，逐条核对随机种子、请求、执行得分和校内账本。其余策略和端到端计时仍随完整八臂块统一验收。回执见 `joint_full_timing_tatqa_k4_bounded_thermal_v3/shards/00000/calls/`。
+对首块已落盘的同题回执做只读复算。本地四采样选答和 DeepSeek 直跑同为 29/32，紧凑级联触发 3 次，救回本地 2 题、错改 0 题，得到 31/32。相对直跑为 R3/H1，用量为 33,318 对 39,029 tokens。固定 DeepSeek→Qwen 为 30/32、40,347 tokens，32 题的 DeepSeek 程序均可执行，因而无 Qwen 回退。紧凑级联对固定策略为 R2/H1、少用 17.4% tokens。复算按冻结门控和固定回退规则重放获选程序，逐条核对随机种子、请求、执行得分和校内账本。其余策略和端到端计时仍随完整八臂块统一验收。回执见 `joint_full_timing_tatqa_k4_bounded_thermal_v3/shards/00000/calls/`。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
