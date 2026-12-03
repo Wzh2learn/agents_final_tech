@@ -61,6 +61,8 @@ THERMAL_BOUNDED_DUTY = {**THERMAL_PILOT_DUTY, 'schema': 'gb10-bounded-admission-
                         'max_work_seconds': 180, 'admission_batch_rows': 4}
 THERMAL_CLOUD_AWARE_DUTY = {**THERMAL_BOUNDED_DUTY, 'schema': 'gb10-bounded-cloud-aware-thermal-v1',
                             'elapsed_cooldown_exempt_policies': ['deepseek-direct', 'ds-first', 'qwen-first']}
+THERMAL_CLOUD_OVERLAP_DUTY = {**THERMAL_CLOUD_AWARE_DUTY,
+                             'schema': 'gb10-bounded-cloud-overlap-thermal-v1'}
 LEGACY_SERIAL_DRIVERS = {
     '427de38a89e70075940a4e1dc79f6cb27fd03e177d121ae78d1bcd4bc6c200b4',
     '8a9cbec1f2d5e1ee368b783dec372d2cf863414d71a3d9f10f7f636ef636a55a',
@@ -460,6 +462,10 @@ def measure_route(args, root, row, policy, actors, profiles, budget, key, run_di
         target = directory / name
         if role not in actors or (name in profiles and role != 'solve') or target.exists() or name in receipts:
             raise ValueError('live timing expects independent fresh calls to a configured role')
+        if (getattr(args, 'thermal_cloud_overlap', False)
+                and policy in THERMAL_CLOUD_OVERLAP_DUTY['elapsed_cooldown_exempt_policies']
+                and name not in profiles):
+            raise RuntimeError('A cloud-only thermal lane cannot invoke a local model')
         retried = False
         if name in profiles:
             with campus_lock if campus_lock is not None else nullcontext():
@@ -617,13 +623,14 @@ def thermal_arm_guard(script, log, profile):
         subprocess.run([*command, 'cooldown', '--seconds', str(seconds), '--stable-seconds',
                         str(profile['stable_seconds']), '--log', str(log), *telemetry], check=True)
 
-    def before_arm(policy=None):
+    def before_arm(policy=None, *, during_cooldown=None):
         nonlocal last_cooled
         started = monotonic()
         if digest_file(script) != profile['script_sha256']:
             raise RuntimeError('Thermal monitor differs from the frozen script')
         reason = None
         skipped = False
+        cloud_overlap = None
         seconds = profile['cooldown_seconds']
         if last_cooled is None:
             reason = 'initial'
@@ -651,20 +658,58 @@ def thermal_arm_guard(script, log, profile):
         if reason is not None:
             short_wait = unsafe_wait is not None and seconds < unsafe_wait
             log_offset = log.stat().st_size if short_wait else None
-            cool(seconds)
+            if during_cooldown is not None and short_wait and reason == 'interval' and sample.returncode == 0:
+                try:
+                    state = json.loads(sample.stdout)
+                except (ValueError, UnicodeError) as error:
+                    raise RuntimeError('An overlapping cloud group needs readable telemetry') from error
+                if not isinstance(state, dict) or state.get('status') != 'READY':
+                    raise RuntimeError('An overlapping cloud group needs verified ready telemetry')
+
+                def timed_cool():
+                    cool_started = monotonic()
+                    cool(seconds)
+                    return cool_started, monotonic()
+
+                with ThreadPoolExecutor(max_workers=1) as cooling:
+                    future = cooling.submit(timed_cool)
+                    cloud = during_cooldown({
+                        'thermal_wait_seconds': 0.0, 'thermal_cooldown_reason': None,
+                        'thermal_cooldown_seconds': None, 'elapsed_cooldown_skipped': True,
+                    })
+                    cool_started, cool_finished = future.result()
+                if cloud is not None:
+                    overlap = min(cool_finished, cloud['cloud_finished_monotonic']) - max(
+                        cool_started, cloud['cloud_started_monotonic'])
+                    cloud_overlap = {**cloud, 'cooldown_started_monotonic': cool_started,
+                                     'cooldown_finished_monotonic': cool_finished,
+                                     'overlap_seconds': max(0.0, overlap)}
+                    final_sample = subprocess.run([*command, 'sample', *telemetry], capture_output=True, timeout=30)
+                    if final_sample.returncode not in (0, 1, 2):
+                        final_sample.check_returncode()
+                    with log.open('ab') as stream:
+                        stream.write(final_sample.stdout)
+            else:
+                cool(seconds)
+                cool_finished = monotonic()
             if short_wait:
                 with log.open('rb') as stream:
                     stream.seek(log_offset)
                     samples = [json.loads(line)['status'] for line in stream]
-                if not samples or any(status not in ('READY', 'COOLING') for status in samples):
+                if (not samples or any(status not in ('READY', 'COOLING') for status in samples)
+                        or (cloud_overlap is not None and
+                            (final_sample.returncode != 0 or samples[-1] != 'READY'))):
                     seconds = unsafe_wait
                     cool(seconds)
-            last_cooled = monotonic()
+                    cool_finished = monotonic()
+            last_cooled = cool_finished
         receipt = {'thermal_wait_seconds': monotonic() - started, 'thermal_cooldown_reason': reason}
         if unsafe_wait is not None:
             receipt['thermal_cooldown_seconds'] = seconds if reason is not None else None
         if exempt_policies:
             receipt['elapsed_cooldown_skipped'] = skipped
+        if cloud_overlap is not None:
+            receipt['cloud_overlap'] = cloud_overlap
         return receipt
 
     return before_arm
@@ -709,20 +754,33 @@ def reconcile_local_generation(container, root, block_records):
 
 
 def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=None, thermal_check=None,
-                 thermal_batch_rows=None, thermal_cloud_aware=False, transport_root=None):
+                 thermal_batch_rows=None, thermal_cloud_aware=False, thermal_cloud_overlap=False,
+                 transport_root=None):
     """Yield complete blocks in frozen order and preserve the entire failed block."""
     campus_lock = Lock()
     block_width = steady_block or workers
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for start in range(0, len(cases), block_width):
+            block_started = monotonic()
             block = cases[start:start + block_width]
             order = block[0][1]
             if any(arm_order != order for _, arm_order in block):
                 raise ValueError('Every route in a timing wave must use the same frozen arm order')
             records = [{} for _ in block]
             batches, stop = {}, None
+            interleaved = None
+            if thermal_cloud_overlap:
+                from cooldown_cloud_schedule import bounded_interleaved_arms
+
+                interleaved = bounded_interleaved_arms(
+                    pool, block, order, measure, workers, campus_lock, thermal_check, thermal_batch_rows,
+                    steady_arm=steady_arm, cloud_policies=THERMAL_CLOUD_OVERLAP_DUTY['elapsed_cooldown_exempt_policies'])
             for policy in order:
-                if thermal_batch_rows is not None:
+                if interleaved is not None:
+                    if policy not in interleaved:
+                        continue
+                    measured, batch_wall, boundary = interleaved[policy]
+                elif thermal_batch_rows is not None:
                     check_group = (lambda: thermal_check(policy)) if thermal_cloud_aware else thermal_check
                     measured, batch_wall, boundary = bounded_steady_arm(
                         pool, block, policy, measure, workers, campus_lock, check_group, thermal_batch_rows)
@@ -761,10 +819,16 @@ def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=No
                                    'campus_call_cost': summed_cost([item['campus_call_cost'] for item in items])}
                 if 'thermal_guard_error' in boundary:
                     stop = 'thermal_guard'
+                elif 'incomplete_error' in statuses and stop != 'thermal_guard':
+                    stop = 'route_error'
+                elif statuses != {'complete'} and stop in (None, 'incomplete_schedule'):
+                    stop = 'gateway_budget'
+                elif interleaved is not None and len(items) != len(block):
+                    stop = stop or 'incomplete_schedule'
+                if stop is not None and interleaved is None:
                     break
-                if statuses != {'complete'}:
-                    stop = 'route_error' if 'incomplete_error' in statuses else 'gateway_budget'
-                    break
+            if interleaved is not None and set(batches) != set(order) and stop is None:
+                stop = 'incomplete_schedule'
             transport_audit = None
             if stop is None and transport_root is not None:
                 try:
@@ -775,12 +839,15 @@ def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=No
                 if transport_audit['status'] != 'matched':
                     stop = 'local_request_attribution'
             index = (offset + start) // block_width
+            block_wall = monotonic() - block_started
             for slot, ((row, _), record) in enumerate(zip(block, records, strict=True)):
                 report = {k: row[k] for k in ('dataset', 'id', 'report')}
                 report.update(policy_order=order, policies=record, complete_pair=stop is None, block_index=index,
                               block_size=len(block), block_slot=slot)
                 if slot == 0:
                     report['arm_batches'] = batches
+                    if interleaved is not None:
+                        report['block_wall_seconds'] = block_wall
                     if transport_audit is not None:
                         report['transport_request_counts'] = transport_audit
                 yield report, stop
@@ -815,6 +882,7 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
     reports = {}
     all_costs, accepted_rows = [], []
     thermal_wait = 0.0
+    cloud_overlap_time = 0.0
     workers = getattr(args, 'joint_workers', 1)
     steady_block = getattr(args, 'joint_steady_block', None)
     if actor_slots is not None and (workers <= 1 or len(actor_slots) != workers):
@@ -830,6 +898,7 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
     thermal_batch_rows = None
     thermal_bounded = getattr(args, 'thermal_bounded_admission', False)
     thermal_cloud_aware = getattr(args, 'thermal_cloud_aware_admission', False)
+    thermal_cloud_overlap = getattr(args, 'thermal_cloud_overlap', False)
     if thermal_cloud_aware and not thermal_bounded:
         raise ValueError('Cloud-aware thermal admission requires bounded admission')
     if thermal_bounded:
@@ -844,7 +913,8 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
 
     produced = (wave_reports(args, cases, gold, measure, workers, joint_offset, steady_block=steady_block,
                              thermal_check=thermal_check, thermal_batch_rows=thermal_batch_rows,
-                             thermal_cloud_aware=thermal_cloud_aware, transport_root=transport_root) if workers > 1
+                             thermal_cloud_aware=thermal_cloud_aware, thermal_cloud_overlap=thermal_cloud_overlap,
+                             transport_root=transport_root) if workers > 1
                 else serial_reports(args, cases, gold, measure))
     with (root / 'outcomes.jsonl').open('x', encoding='utf-8') as stream:
         for report, stop in produced:
@@ -853,6 +923,10 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
             stream.flush()
             if thermal_check is not None:
                 thermal_wait += sum(arm['thermal_wait_seconds'] for arm in report.get('arm_batches', {}).values())
+            if thermal_cloud_overlap:
+                cloud_overlap_time += sum(group['cloud_overlap']['overlap_seconds']
+                                          for arm in report.get('arm_batches', {}).values()
+                                          for group in arm['thermal_groups'] if 'cloud_overlap' in group)
             all_costs.extend(record['cost'] for record in measured.values())
             if not report['complete_pair']:
                 continue
@@ -895,6 +969,8 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
         summary['joint_steady_block'] = steady_block
     if thermal_check is not None:
         summary['thermal_wait_seconds'] = thermal_wait
+    if thermal_cloud_overlap:
+        summary['cloud_overlap_seconds'] = cloud_overlap_time
     write_json(root / 'collection.json', summary)
     if stop == 'route_error':
         raise RuntimeError('A timing wave failed; inspect its recorded route attempts')
@@ -987,7 +1063,8 @@ def joint_block_width(plan):
         thermal = plan['thermal_guard']
         profiles = (THERMAL_DUTY,)
         if workers == 4 and steady == 32 and plan.get('transport_relocation') is not None:
-            profiles += (THERMAL_PILOT_DUTY, THERMAL_BOUNDED_DUTY, THERMAL_CLOUD_AWARE_DUTY)
+            profiles += (THERMAL_PILOT_DUTY, THERMAL_BOUNDED_DUTY, THERMAL_CLOUD_AWARE_DUTY,
+                         THERMAL_CLOUD_OVERLAP_DUTY)
         if (steady is None or not isinstance(thermal, dict)
                 or not any(thermal == {**profile, 'script_sha256': thermal.get('script_sha256')}
                            for profile in profiles)
@@ -1023,6 +1100,23 @@ def validate_thermal_batch(batch, thermal, size, *, policy=None):
             skipped = receipt.get('elapsed_cooldown_skipped')
             if type(skipped) is not bool or (skipped and (policy not in exempt_policies or reason is not None)):
                 raise ValueError('An elapsed cooldown waiver requires an eligible cloud-only policy')
+        if 'cloud_overlap' in receipt:
+            trace = receipt['cloud_overlap']
+            if (thermal['schema'] != THERMAL_CLOUD_OVERLAP_DUTY['schema'] or reason != 'interval'
+                    or policy in exempt_policies or not isinstance(trace, dict)
+                    or trace['cloud_policy'] not in exempt_policies
+                    or type(trace['cloud_group_offset']) is not int
+                    or not 0 <= trace['cloud_group_offset'] < size
+                    or trace['cloud_group_offset'] % thermal['admission_batch_rows']):
+                raise ValueError('Cooldown overlap requires a cloud-only group in the same frozen block')
+            keys = tuple(f'{stage}_{boundary}_monotonic' for stage in ('cooldown', 'cloud')
+                         for boundary in ('started', 'finished'))
+            if any(type(trace.get(key)) not in (float, int) or not isfinite(trace[key]) for key in keys):
+                raise ValueError('Cooldown overlap must log both execution intervals')
+            c0, c1, a0, a1 = (trace[key] for key in keys)
+            overlap = max(0.0, min(c1, a1) - max(c0, a0))
+            if not (c0 <= c1 and a0 <= a1 and trace.get('overlap_seconds') == overlap):
+                raise ValueError('Cooldown overlap duration disagrees with logged intervals')
 
     check_receipt(batch)
     if 'admission_batch_rows' not in thermal:
@@ -1036,6 +1130,14 @@ def validate_thermal_batch(batch, thermal, size, *, policy=None):
         if not isinstance(group, dict) or type(group.get('rows')) is not int or group['rows'] != rows:
             raise ValueError('A bounded thermal receipt has the wrong group size')
         check_receipt(group)
+        if 'cloud_overlap' in group:
+            claim = group['cloud_overlap']
+            started = group.get('group_started_monotonic')
+            if (type(started) not in (int, float) or not isfinite(started)
+                    or started < max(claim['cooldown_finished_monotonic'], claim['cloud_finished_monotonic'])
+                    or claim['cooldown_finished_monotonic'] - claim['cooldown_started_monotonic'] <
+                    thermal['cooldown_seconds']):
+                raise ValueError('Local admission must follow both the full cooldown and the cloud group')
     if (batch['thermal_wait_seconds'] != sum(group['thermal_wait_seconds'] for group in groups)
             or any(batch[key] != groups[0][key] for key in ('thermal_cooldown_reason', 'thermal_cooldown_seconds'))):
         raise ValueError('A bounded thermal arm must reconcile its group waits and initial cooldown')
@@ -1107,6 +1209,11 @@ def joint_history(shards, plan, plan_hash):
                 if (set(row['policies']) != set(JOINT_POLICIES)
                         or any(item['status'] != 'complete' for item in row['policies'].values())):
                     raise ValueError('A completed joint pair must contain every completed fresh route')
+                thermal = plan.get('thermal_guard', {})
+                overlap_plan = thermal.get('schema') == THERMAL_CLOUD_OVERLAP_DUTY['schema']
+                if overlap_plan and any(row['policies'][arm]['local_call_cost']['calls'] != 0
+                                        for arm in thermal['elapsed_cooldown_exempt_policies']):
+                    raise ValueError('A cloud-only thermal lane must retain zero local calls')
                 if steady is not None and any(type(item.get('actor_slot')) is not int
                                               or not 0 <= item['actor_slot'] < workers
                                               for item in row['policies'].values()):
@@ -1125,6 +1232,25 @@ def joint_history(shards, plan, plan_hash):
                 if slot == 0 and 'thermal_guard' in plan:
                     for policy, batch in row['arm_batches'].items():
                         validate_thermal_batch(batch, plan['thermal_guard'], size, policy=policy)
+                    if overlap_plan:
+                        block_wall = row.get('block_wall_seconds')
+                        if type(block_wall) not in (float, int) or not isfinite(block_wall) or block_wall < 0:
+                            raise ValueError('An overlap block requires directly measured elapsed wall time')
+                        claims = set()
+                        for batch in row['arm_batches'].values():
+                            for group in batch['thermal_groups']:
+                                claim = group.get('cloud_overlap')
+                                if claim is None:
+                                    continue
+                                cloud_key = (claim['cloud_policy'], claim['cloud_group_offset'])
+                                cloud_group = row['arm_batches'][cloud_key[0]]['thermal_groups'][
+                                    cloud_key[1] // thermal['admission_batch_rows']]
+                                if (cloud_key in claims or cloud_group['group_offset'] != cloud_key[1]
+                                        or any(claim[f'cloud_{moment}_monotonic'] !=
+                                               cloud_group[f'group_{moment}_monotonic']
+                                               for moment in ('started', 'finished'))):
+                                    raise ValueError('An overlapping cloud group requires its unique measured interval')
+                                claims.add(cloud_key)
                 buffer.append(row)
                 if len(buffer) == size:
                     if plan.get('transport_relocation') is not None:
@@ -1266,6 +1392,8 @@ def run(args, benchmark, ledger_root):
         files = ('live_policy_timing.py', 'live_compact_teacher.py', 'compact_consensus.py', 'compact_frontier.py',
                  'benchmark_actions.py', 'table_scope_replay.py', 'scoring.py', 'school_benchmark.py',
                  'live_local_baselines.py', 'live_author_cascade.py', 'budget_policy.py', 'car_adapter.py')
+        if getattr(args, 'thermal_cloud_overlap', False):
+            files += ('cooldown_cloud_schedule.py',)
         driver_hashes = {name: digest_file(driver / name) for name in files}
         if gate['compiler_sha256'] != driver_hashes['table_scope_replay.py'] or gate['scorer_sha256'] != driver_hashes['scoring.py']:
             raise ValueError('Joint timing compiler and scorer must match the frozen gate')
@@ -1377,10 +1505,13 @@ def run(args, benchmark, ledger_root):
             thermal_script = getattr(args, 'thermal_guard_script', None)
             bounded_thermal = getattr(args, 'thermal_bounded_admission', False)
             cloud_aware_thermal = getattr(args, 'thermal_cloud_aware_admission', False)
+            cloud_overlap = getattr(args, 'thermal_cloud_overlap', False)
             if thermal_script is not None:
                 duty = (THERMAL_PILOT_DUTY if getattr(args, 'thermal_cooldown_seconds', 900) == 300
                         else THERMAL_DUTY)
-                if cloud_aware_thermal:
+                if cloud_overlap:
+                    duty = THERMAL_CLOUD_OVERLAP_DUTY
+                elif cloud_aware_thermal:
                     duty = THERMAL_CLOUD_AWARE_DUTY
                 elif bounded_thermal:
                     duty = THERMAL_BOUNDED_DUTY
@@ -1400,6 +1531,12 @@ def run(args, benchmark, ledger_root):
                                            'are outside timed routes.')
                 if thermal_script is not None:
                     plan['measurement'] += ' Thermal waits occur before arm admission and are recorded separately.'
+                if cloud_overlap:
+                    plan['measurement'] = ('Per-route admission through terminal public execution. During eligible local '
+                                           'cooldowns a single four-question cloud-only group can run. There is no '
+                                           'concurrent local inference. Cooldown and cloud intervals are recorded.')
+                    plan['block_order'] = ('Frozen nominal policy order sets the within-lane order. Cloud-only groups may '
+                                           'advance during normal local cooldowns. Only complete blocks advance the prefix.')
             if transport is not None:
                 plan['transport_relocation'] = transport
             shard, todo, start, plan_hash = joint_shard(args, benchmark, resources, plan, cases)
@@ -1530,6 +1667,8 @@ def main():
                         help='Drain between four-question groups under the isolated 300-second thermal profile')
     parser.add_argument('--thermal-cloud-aware-admission', action='store_true',
                         help='Waive elapsed-only cooldowns for ready cloud-only groups under bounded admission')
+    parser.add_argument('--thermal-cloud-overlap', action='store_true',
+                        help='In a new namespace, overlap one cloud-only group with a ready local cooldown')
     parser.add_argument('--compact-container', help='Verified running Docker container ID for optional compact policies')
     parser.add_argument('--upstream', type=Path)
     parser.add_argument('--author-deps', dest='author_dependency_path', type=Path)
@@ -1546,6 +1685,8 @@ def main():
         parser.error('--thermal-bounded-admission requires the isolated 300-second thermal profile')
     if args.thermal_cloud_aware_admission and not args.thermal_bounded_admission:
         parser.error('--thermal-cloud-aware-admission requires --thermal-bounded-admission')
+    if args.thermal_cloud_overlap and not args.thermal_cloud_aware_admission:
+        parser.error('--thermal-cloud-overlap requires --thermal-cloud-aware-admission')
     if args.joint_workers > 1 and not args.joint_gate:
         parser.error('--joint-workers above one requires --joint-gate')
     if args.joint_isolated_actor_slots and (not args.joint_gate or args.joint_workers <= 1):
