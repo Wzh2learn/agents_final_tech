@@ -290,7 +290,7 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 全量续采入口在 `research/finance-k4-thermal-recovery`（`fc4c74a2`）。用 `FINANCE_K4_BOUNDED_ADMISSION=1 bash run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE` 查看下一块。入口按选定权重与门控核对题序，逐次检查新容器回执、完整分片和 27B 恢复，再清理关闭分片的重复缓存并续采。两库收齐后导出八臂三轴对比，以及等接管数和等成本 Risk。新版程序的本地测试 46 项及 GB10 针对性测试 2 项通过，真实续采待首块交接。
 
-12 月 4 日 01:25 已启动新版入口 `run_bounded_k4_pilot_gb10.sh`（`fc4c74a2`）。首块进程在 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_bounded_thermal_v1/` 等待原 GPU 预约退出，首块实测验收后接续 `serving/official_k4_bounded_thermal_v1/`。两个新官方命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v1`，复用现行权重和门控。原 300 秒试跑与旧全量队列保留为历史现场。
+12 月 4 日 01:29 启动新版入口 `run_bounded_k4_pilot_gb10.sh`（`fc4c74a2`）。原 27B 已恢复。新版首次预检退出发生在模型调用前。核对没有在途请求后归档旧网关锁，7,488 条账本记录字节不变。新版首块在 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_bounded_thermal_v1/` 进入准备前冷却，实测验收后接续 `serving/official_k4_bounded_thermal_v1/`。两个新官方命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v1`，复用现行权重和门控。旧试跑、全量队列及新版首次预检退出现场均保留。
 
 已登录的 Windows 用户可用 Windows PowerShell 5.1 启动[阶段提醒](../../scripts/research/watch_finance_milestones.ps1)，传入 `-BoundedAdmission` 监听新版队列。它用一次 SSH 连接监听结束回执，本机提醒与日志独立于 GB10 的运行和温控。新版日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded.log`。
 
