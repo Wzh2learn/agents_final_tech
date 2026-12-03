@@ -268,7 +268,7 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 ### 对标提速与温控试跑
 
-**12 月 3 日 08:26 核实。** 六槽八臂已验收 FinQA 96/1,147、TAT-QA 96/718，计费齐全的共同题分别为 95、96。匹配续训首臂为 236/250 次更新、38 次进程内冷却。TAT-QA 四槽 32 题已通过参数预检并排队，等待同一调度锁释放及 27B 就绪。四槽状态见 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_control_cool300_pilot_v1/status`，入口为 `research/finance-k4-port-isolation`（`ff6eb3fc`）。
+**12 月 3 日 09:48 核实。** 匹配续训首臂已保存权重，核对了 1,000 题、250 次更新、零教师请求及权重回执。41 次进程内冷却合计约 10 小时 18 分钟。27B 在臂间恢复就绪，协调器已按同一冻结清单启动回放臂，查验时已执行 5/250 次更新。六槽八臂已验收 FinQA 96/1,147、TAT-QA 96/718，计费齐全的共同题分别为 95、96。TAT-QA 四槽 32 题已通过参数预检并排队，等待同一调度锁释放及 27B 就绪。四槽状态见 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_control_cool300_pilot_v1/status`，入口为 `research/finance-k4-port-isolation`（`ff6eb3fc`）。
 
 **接续时先查现役队列。** 在 `training/scale_4000_v1/fixed_update_extension_v1/` 下查 `matched_after_native_v1/status`、`new/run/optimizer_thermal.jsonl` 或 `replay/run/optimizer_thermal.jsonl`、各臂 `run/RESULT.json` 与活进程。原协调器会交接两臂训练和 TRAIN194 评估，已有后台进程负责产出 `ADAPTER_SELECTION_RESULT.json`。看到运行或等待温控的进程时沿用原队列。GPU 安全交接后，依次按下列试跑和验收条件推进。
 
