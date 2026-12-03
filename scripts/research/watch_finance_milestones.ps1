@@ -1,10 +1,13 @@
 # Run with Windows PowerShell 5.1 in the signed-in user's session.
+param([switch]$BoundedAdmission)
+
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $logDir = Join-Path $env:LOCALAPPDATA 'JinRongResearch'
 $null = New-Item -ItemType Directory -Force -Path $logDir
-$log = Join-Path $logDir 'finance-milestones.log'
-$instance = [System.Threading.Mutex]::new($false, 'Local\JinRongFinanceMilestones')
+$suffix = if ($BoundedAdmission) { '-bounded' } else { '' }
+$log = Join-Path $logDir "finance-milestones$suffix.log"
+$instance = [System.Threading.Mutex]::new($false, "Local\JinRongFinanceMilestones$suffix")
 if (-not $instance.WaitOne(0)) { $instance.Dispose(); exit 0 }
 
 function Write-Receipt([string]$Value) {
@@ -34,13 +37,22 @@ lib = ctypes.CDLL(None, use_errno=True)
 fd = lib.inotify_init1(os.O_CLOEXEC)
 if fd < 0:
     raise OSError(ctypes.get_errno(), "inotify_init1")
+watched = set()
+
+def watch(path):
+    if path not in watched and path.is_dir():
+        if lib.inotify_add_watch(fd, os.fsencode(path), 0x00000008 | 0x00000080 | 0x00000100) < 0:
+            raise OSError(ctypes.get_errno(), str(path))
+        watched.add(path)
+
 for path in jobs.values():
-    if lib.inotify_add_watch(fd, os.fsencode(path), 0x00000008 | 0x00000080) < 0:
-        raise OSError(ctypes.get_errno(), str(path))
+    watch(path.parent)
+    watch(path)
 print("READY")
 try:
     while jobs:
         for name, path in list(jobs.items()):
+            watch(path)
             receipt = path / "exit.status"
             if receipt.is_file():
                 code = receipt.read_text().strip()
@@ -52,6 +64,10 @@ try:
 finally:
     os.close(fd)
 '@
+if ($BoundedAdmission) {
+    $remote = $remote.Replace('joint_timing_tatqa_k4_control_cool300_pilot_v1', 'joint_timing_tatqa_k4_bounded_thermal_v1')
+    $remote = $remote.Replace('root / "official_after_verified_pilot_v1"', 'root.parent / "official_k4_bounded_thermal_v1"')
+}
 
 $shown = [System.Collections.Generic.HashSet[string]]::new()
 if (Test-Path -LiteralPath $log) {
