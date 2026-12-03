@@ -374,6 +374,8 @@ FinQA 的 5 道直跑成败变化题中，3 道在正常生成结束后出现可
 
 历史六槽首块中，CAR 和两种 BudgetVerify 合计占采集时间的 68.0%，140 次本地调用的模型步骤占调用墙时的 98.6%。[缓存去重工具](compact_timing_caches.py)将该块的磁盘占用从 24,676 降至 8,220 MiB，32 道配对题的八臂分数及墙时复算一致。另两个关闭分片实测释放 30.09 GiB，评分、计时及配置一致。多分片入口 `compact_timing_caches.py --namespace PATH --from-offset N` 默认预览，`--apply` 只处理已验收且无计时写入的字节相同的 npm 缓存。
 
+复核两库各 96 道归档中 CAR 与两种 BudgetVerify 的 784 次本地调用。所有用量回执的 reasoning token 字段为零，但原始 OpenCode 流均有 reasoning 事件。按原始时间戳，CAR 和 BudgetVerify 首答的该阶段约占单步总时长 98.5%，CAR 诊断约占 96.3%–96.6%。636 次发出可见文本的调用从最后一段文本结束到生成完成合计仅 19.78 秒，单次最多 73 毫秒。按已交付答案截尾没有实质提速空间，这些比例衡量事件时长。见 GB10 `analysis/joint_pareto_thermal_v4/verified_baseline_output_phases_v1.{py,json}`。
+
 12 月 3 日复查两库六个已验收块，去重后单块 6.10–9.24 GiB。按中位数和最大块外推，59 块约需 447 或 545 GiB，检查时可用约 983 GiB。四槽续采在每次预约验收和 27B 恢复后处理重复缓存，失败分片和新权重占用另计。
 
 三轴导出分支 `research/finance-paired-frontier` 加入七组逐对比较，在八臂计费齐全的同题上给出恢复、错改、准确率差、每题请求用量差与实测墙时差。当前两库各四题的已验收早期回执已成功导出 14 行，保留部分覆盖标识。全量入口已接入该导出版本 `d344c8c9`。
