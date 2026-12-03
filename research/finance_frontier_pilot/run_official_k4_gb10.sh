@@ -99,9 +99,14 @@ if [[ $mode == --check ]]; then
     exit
 fi
 
-# Share the live study lease and original retained gateway accounting.
+request="$queue/source_operator_before_official_v3.request"
+source_window=0
 exec 8<>"$queue/supervisor.lock"
-flock -n 8
+if [[ $label == official_k4_bounded_thermal_v3 && -f $request ]]; then
+    source_window=1
+else
+    flock -n 8
+fi
 systemctl --user is-active --quiet gb10-thermal-monitor.service
 operation="$study/serving/$label"
 mkdir -- "$operation"
@@ -109,6 +114,48 @@ trap 'rc=$?; printf "%s\n" "$rc" >"$operation/exit.status"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 printf '%s\n' "$$" >"$operation/pid"
+
+# The accepted pilot has released its lease. Each source arm takes the same
+# lease itself, so give the requested pair its window before taking it below.
+if ((source_window)); then
+    worker="$HOME/wzh/projects/agents_final_tech_source_diversity_v1"
+    expected_worker=679dbdd49255c2069609a38c2accc85a18457a83
+    [[ $(<"$request") == "$expected_worker" &&
+        $(git -C "$worker" rev-parse HEAD) == "$expected_worker" &&
+        -z $(git -C "$worker" status --porcelain --untracked-files=no) ]]
+    next=$("${resume[@]}" next)
+    [[ $next != complete && ! -e $budget/gateway_owner.lock ]]
+    mv -T -- "$request" "$operation/source_window.request"
+    panel="$study/analysis/semantic_pair_extension_v1/panel"
+    source_driver="$worker/research/finance_frontier_pilot/run_joint_compact_gb10.sh"
+    rc=0
+    for arm in new_source seen_source; do
+        for phase in train eval; do
+            source_label="source_operator_${arm}_${phase}_v1"
+            source_run="$study/serving/$source_label"
+            hold="$operation/$source_label.hold.json"
+            printf '%s %s\n' "$(date -Iseconds)" "$source_label" >"$operation/status"
+            if [[ $phase == train ]]; then
+                bash "$source_driver" "$study" "$panel" "$source_label" --source-diversity-train "$arm" 8>&- || rc=$?
+            else
+                "$python" -B "$guard" cooldown --seconds 300 --stable-seconds 180 --nvidia-smi-telemetry \
+                    --log "$operation/$source_label.cooldown.jsonl" 8>&-
+                env -u FINANCE_TIMING_LOOPBACK_PORT "$python" -B "$guard" supervise --nvidia-smi-telemetry \
+                    --log "$operation/$source_label.supervise.jsonl" --hold-file "$hold" -- \
+                    bash "$source_driver" "$study" "$panel" "$source_label" --source-diversity-adapter "$arm" 8>&- || rc=$?
+            fi
+            printf '%s\n' "$rc" >"$operation/$source_label.exit.status"
+            if [[ -e $hold || -e $source_run/training.hold.json ]]; then
+                exit 75
+            fi
+            [[ $(cat "$source_run/restore.status") == ready && ! -e $budget/gateway_owner.lock ]]
+            ((rc == 0)) || break 2
+        done
+    done
+    printf '%s\n' "$rc" >"$operation/source_window.exit.status"
+    "${resume[@]}" next >"$operation/verified_after_source_window.txt"
+    flock -n 8
+fi
 common=(--thermal-guard-script "$guard" --thermal-cooldown-seconds 300 --joint-isolated-actor-slots
         "${thermal_args[@]}"
         --benchmark "$benchmark" --joint-workers 4 --joint-steady-block 32 --retry-bun-startup
