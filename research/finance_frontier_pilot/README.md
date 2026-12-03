@@ -148,7 +148,7 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 12 月 3 日，从两库官方 TRAIN 重建来源分组，复核原 3,000 题和两份 1,000 题载体。TRAIN194 选模与 TRAIN128 定门控各有 194、128 个来源组，两者相互独立，且与三份训练载体均无来源交集。换权重沿用 `fixed_update_extension_v1/ADAPTER_SELECTION_PROTOCOL.json` 的预定要求，现用门控的 TRAIN128 定阈值不使用教师评分。完整教师池另有 128 条与现行四槽题面逐字匹配的已计费用量回执，可用来复算接管得失。
 
-GB10 的 `fixed_update_extension_v1/selection_after_train194_v1/` 已用 388 条现役回执通过预检。两臂完成并各对账 388 次服务请求后，后台进程生成 `ADAPTER_SELECTION_RESULT.json`。续训臂若入选，按 `b1494cfd` 采集独立 TRAIN128；`research/finance-k4-selected`（`60b4aca9`）在 GPU 交接前验证原生校准回执和重算后的门控，并在新的官方计时命名空间沿用现有计时驱动。该入口通过本地验证，实际使用等待选模结果。
+GB10 的 `fixed_update_extension_v1/selection_after_train194_v1/` 已用 388 条现役回执通过预检。两臂完成并各对账 388 次服务请求后，后台进程生成 `ADAPTER_SELECTION_RESULT.json`。从 `research/finance-fixed-update-selection`（`40646a5e`）另建隔离工作树，在原温控监督器下用 `run_joint_compact_gb10.sh STUDY STUDY/data/calibration LABEL --calibrate-selected-fixed-update SELECTION SELECTION_SHA TRAIN128_SUMMARY_SHA` 接续。选回现役权重则退出并沿用原门控。选中续训权重时先采集独立 TRAIN128，待 27B 恢复且 128 条原生回执及请求数对账后发布 `train_gate_handoff.json`。从其中取命名空间及门控摘要交给 `research/finance-k4-selected`（`60b4aca9`）的 `--selected-fixed-update` 入口，进行独立复算与正式计时。新入口已通过本机模拟，GB10 实跑等待选模和首块验收。
 
 12 月 1 日，匹配续训通过 CPU 检查，原定在 FinQA 128／TAT-QA 96 的完整八臂边界开始。前一批在该边界到来前因温控中止，续训与 TRAIN194 的单答、四采样评估均未启动。见同目录 `matched_appointment_00005.log`，评测入口为 `research/finance-fixed-update-serving`（`61812b2e`）。
 
@@ -268,15 +268,17 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 ### 对标提速与温控试跑
 
-**12 月 3 日 08:01 核实。** 六槽八臂已验收 FinQA 96/1,147、TAT-QA 96/718，计费齐全的共同题分别为 95、96。匹配续训首臂为 224/250 次更新、36 次进程内冷却。TAT-QA 四槽 32 题已通过参数预检并排队，等待同一调度锁释放及 27B 就绪。四槽状态见 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_control_cool300_pilot_v1/status`，入口为 `research/finance-k4-port-isolation`（`ff6eb3fc`）。
+**12 月 3 日 08:26 核实。** 六槽八臂已验收 FinQA 96/1,147、TAT-QA 96/718，计费齐全的共同题分别为 95、96。匹配续训首臂为 236/250 次更新、38 次进程内冷却。TAT-QA 四槽 32 题已通过参数预检并排队，等待同一调度锁释放及 27B 就绪。四槽状态见 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_control_cool300_pilot_v1/status`，入口为 `research/finance-k4-port-isolation`（`ff6eb3fc`）。
 
 **接续时先查现役队列。** 在 `training/scale_4000_v1/fixed_update_extension_v1/` 下查 `matched_after_native_v1/status`、`new/run/optimizer_thermal.jsonl` 或 `replay/run/optimizer_thermal.jsonl`、各臂 `run/RESULT.json` 与活进程。原协调器会交接两臂训练和 TRAIN194 评估，已有后台进程负责产出 `ADAPTER_SELECTION_RESULT.json`。看到运行或等待温控的进程时沿用原队列。GPU 安全交接后，依次按下列试跑和验收条件推进。
 
-1. **先验证 5 分钟常规冷却。** 回放六个已验收六槽块的 21 次批内冷却，各次约 301 秒已达标，机内读数 47.8–51.8°C、GPU 45–49°C。按原读数截短可省合计约 3 小时 31 分钟。一块未验收的 TAT-QA 采集中，有一次等了约 24.6 分钟才连续达标。现行续训前八次冷却在约 302 秒均已达标。四槽试跑保留换模前 900 秒，只在载入 ODA 后及八臂之间试 300 秒且连续 180 秒达标。若过热或传感器状态未知，恢复 900 秒并重新检查。实际提速与连续负载热表现以首块为准。
+1. **先验证 5 分钟常规冷却。** 回放六个已验收六槽块的 21 次批内冷却，各次约 301 秒已达标，机内读数 47.8–51.8°C、GPU 45–49°C。按原读数截短可省合计约 3 小时 31 分钟。一块未验收的 TAT-QA 采集中，有一次等了约 24.6 分钟才连续达标。续训前 37 次冷却回放全部于 301.6–301.8 秒连续达标，训练继续按冻结的 900 秒执行。四槽试跑保留换模前 900 秒，只在载入 ODA 后及八臂之间试 300 秒且连续 180 秒达标。若过热或传感器状态未知，恢复 900 秒并重新检查。实际提速与连续负载热表现以首块为准。
 2. **合并 GPU 预约。** 五个已验收的六槽块从停止 ODA 到 27B 就绪的中位数为 275.5 秒，批前冷却另计 904.9 秒。两库按同库完整 32 题块两两合并，可少恢复 27B 约 28 次，按原用时估算节约约 2 小时 9 分钟。四槽单块实跑验收后，在同一预约接两个 32 题块。每块有独立 ODA、角色会话、作者级联随机初态与实际请求。首块验收且引擎排空后，块间至少冷却 900 秒并连续 180 秒达标，再起次块。预约结束恢复 27B。入口为 `research/finance-k4-reservation`（`c5f69cbf`）的 `--joint-timing --two-isolated-blocks`，已通过模拟检查。基线冻结拟合结果可在证实逐题选路相同后复用。正式对标保留八臂逐题独立实跑，准备、换模和冷却时间单列。
 3. **四槽首块前移。** 在下一安全 GPU 交接用现行控制权重验收一个四槽八臂块，记录真实用时和热表现。匹配 1,000 题两臂用于估计增量与选模。后续用选定权重采齐两个官方全集，六槽和四槽或不同负载协议各自报告。局部首块用于验证运行方案。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
+
+两库全量按同一权重、端口、门控和温控指纹采集。双块入口只接受两个完整相邻块。从零开始时，FinQA 先做 17 对，再在偏移 1088 和 1120 分别单跑 32、27 题；TAT-QA 做 11 对，在 704 单跑 14 题。尾块仍传 `--cases 32`，由官方分母截短。已有试跑仅在指纹一致时续采。全量导出用同一工作树的 `plot_frontiers.py --joint-pareto FINQA_NAMESPACE TATQA_NAMESPACE --output OUTPUT`，由驱动核对两库完整分母。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
