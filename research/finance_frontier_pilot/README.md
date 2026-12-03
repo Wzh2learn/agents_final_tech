@@ -162,6 +162,8 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 281 对 TAT-QA 题和两臂完全相同的 187 道 FinQA 回放题已在 GB10 分词。两臂各 468 题、117 次更新、240 个微批次，实际填充统一为每臂 502,504 tokens。两臂有效回答监督分别为 13,566 与 13,584 tokens。复用原训练编码和微批次实现，CPU 已逐批核对因果预测位置和共同填充宽度。暖启动指向当前普通续训适配器，载体见 `training/source_diversity_matched_v1/manifest.json`。本次仅准备载体，全量对标占用 GPU，旧 1,000 题启动器仍绑定旧清单。
 
+独立入口已部署在 `research/finance-source-diversity-worker`（`ba1913ca`）。`run_joint_compact_gb10.sh STUDY TRAIN194 LABEL --source-diversity-check` 已在 GB10 完成 CPU 检查。训练模式为 `--source-diversity-train new_source` 或 `--source-diversity-train seen_source`，与正式计时共用调度锁，拿到后才检查和轮换空闲的 27B。训练沿用已核验的温控与内存保护，结束后恢复 27B。正式计时当前持有调度锁，两臂均待训练。
+
 12 月 3 日，从两库官方 TRAIN 重建来源分组，复核原 3,000 题和两份 1,000 题载体。TRAIN194 选模与 TRAIN128 定门控各有 194、128 个来源组，两者相互独立，且与三份训练载体均无来源交集。换权重沿用 `fixed_update_extension_v1/ADAPTER_SELECTION_PROTOCOL.json` 的预定要求，现用门控的 TRAIN128 定阈值不使用教师评分。完整教师池另有 128 条与现行四槽题面逐字匹配的已计费用量回执，可用来复算接管得失。
 
 GB10 的 `fixed_update_extension_v1/selection_after_train194_v1/` 已用 388 条现役回执通过预检。两臂完成并各对账 388 次服务请求后，后台进程生成 `ADAPTER_SELECTION_RESULT.json`。从 `research/finance-fixed-update-selection`（`40646a5e`）另建隔离工作树，在原温控监督器下用 `run_joint_compact_gb10.sh STUDY STUDY/data/calibration LABEL --calibrate-selected-fixed-update SELECTION SELECTION_SHA TRAIN128_SUMMARY_SHA` 接续。选回现役权重则退出并沿用原门控。选中续训权重时先采集独立 TRAIN128，待 27B 恢复且 128 条原生回执及请求数对账后发布 `train_gate_handoff.json`。从其中取命名空间及门控摘要交给 `research/finance-k4-selected`（`60b4aca9`）的 `--selected-fixed-update` 入口，进行独立复算与正式计时。新入口已通过本机模拟，GB10 实跑等待选模和首块验收。
@@ -319,6 +321,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 云端等待优化在 `research/finance-k4-cloud-aware`（`c45799ac`），本机 61 项测试通过。仅 DeepSeek 直跑和两个固定云端级联可以在温度达标时豁免间隔等待。本地组、首次冷却和硬停阈值沿用。v3 使用独立的实测命名空间。队列 `handoff_v2_to_v3.log` 记录切换，控制程序在云端请求排空且没有已验收题的冷却窗口保存原回执，待 v2 退出并核对账本后再启动 v3。阶段提醒参数为 `-BoundedAdmission -BoundedVersion 3`。
 
 12 月 4 日 02:27，v2 在云端请求排空后以状态 143 退出，紧凑引擎停止，27B 恢复就绪。v2 保留 32 个已结算的校内请求，共 40,534 tokens，八臂配对题验收数为 0。交接前后核对账本的 7,520 条记录字节相同。v3 通过 GB10 预检，开始 `joint_full_timing_tatqa_k4_bounded_thermal_v3` 首块准备冷却。v3 的阶段回执和提醒为当前入口。
+
+v3 已保留首个 `deepseek-direct` 臂的 32 条完成回执。首组冷却后 194.22 秒，最后一个云端组以 READY 状态放行，省去一次原配置要求的 300 秒间隔等待。紧接着的 `joint-compact` 臂仍通过原冷却门。两项检查来自该分片的 `thermal_guard.jsonl`、`run.json` 和逐次回执，八臂整块仍待验收。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
