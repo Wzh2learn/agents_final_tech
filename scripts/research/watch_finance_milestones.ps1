@@ -40,6 +40,9 @@ jobs = {
     "PILOT": root / "joint_timing_tatqa_k4_control_cool300_pilot_v1",
     "OFFICIAL": root / "official_after_verified_pilot_v1",
 }
+watch_source_pair = False
+if watch_source_pair:
+    jobs["SOURCE"] = jobs["OFFICIAL"]
 lib = ctypes.CDLL(None, use_errno=True)
 fd = lib.inotify_init1(os.O_CLOEXEC)
 if fd < 0:
@@ -52,21 +55,32 @@ def watch(path):
             raise OSError(ctypes.get_errno(), str(path))
         watched.add(path)
 
+def read_status(name, path):
+    if name == "SOURCE":
+        training = path / "source_window.exit.status"
+        if training.is_file():
+            code = training.read_text().strip()
+            if code.isdecimal() and code != "0":
+                return code
+        receipt = path / "source_comparison.exit.status"
+    else:
+        receipt = path / "exit.status"
+    code = receipt.read_text().strip() if receipt.is_file() else ""
+    return code if code.isdecimal() else None
+
 for path in jobs.values():
     watch(path.parent)
     watch(path)
 print("READY")
 try:
-    while jobs:
+    while "PILOT" in jobs or "OFFICIAL" in jobs:
         for name, path in list(jobs.items()):
             watch(path)
-            receipt = path / "exit.status"
-            if receipt.is_file():
-                code = receipt.read_text().strip()
-                if code.isdecimal():
-                    print(name, code, flush=True)
-                    del jobs[name]
-        if jobs:
+            code = read_status(name, path)
+            if code is not None:
+                print(name, code, flush=True)
+                del jobs[name]
+        if "PILOT" in jobs or "OFFICIAL" in jobs:
             os.read(fd, 16384)
 finally:
     os.close(fd)
@@ -74,30 +88,37 @@ finally:
 if ($BoundedAdmission) {
     $remote = $remote.Replace('joint_timing_tatqa_k4_control_cool300_pilot_v1', "joint_timing_tatqa_k4_bounded_thermal_v$BoundedVersion")
     $remote = $remote.Replace('root / "official_after_verified_pilot_v1"', ('root.parent / "official_k4_bounded_thermal_v{0}"' -f $BoundedVersion))
+    if ($BoundedVersion -eq 3) {
+        $remote = $remote.Replace('watch_source_pair = False', 'watch_source_pair = True')
+    }
 }
 
 $shown = [System.Collections.Generic.HashSet[string]]::new()
 if (Test-Path -LiteralPath $log) {
     Get-Content -LiteralPath $log | ForEach-Object {
-        if ($_ -match ' (PILOT|OFFICIAL) \d+$') { $null = $shown.Add($Matches[1]) }
+        if ($_ -match ' (PILOT|SOURCE|OFFICIAL) \d+$') { $null = $shown.Add($Matches[1]) }
     }
 }
 
 try {
-    while ($shown.Count -lt 2) {
+    while (-not ($shown.Contains('PILOT') -and $shown.Contains('OFFICIAL'))) {
         $remote | & ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 `
             -o ServerAliveInterval=20 -o ServerAliveCountMax=3 jinrong-dev-campus python3 -u - |
             ForEach-Object {
                 if ($_ -eq 'READY') { Write-Receipt 'READY' }
-                if ($_ -match '^(PILOT|OFFICIAL) (\d+)$' -and $shown.Add($Matches[1])) {
-                    $label = if ($Matches[1] -eq 'PILOT') { 'TAT-QA pilot' } else { 'FinQA / TAT-QA full benchmark' }
+                if ($_ -match '^(PILOT|SOURCE|OFFICIAL) (\d+)$' -and $shown.Add($Matches[1])) {
+                    $label = switch ($Matches[1]) {
+                        'PILOT' { 'TAT-QA pilot' }
+                        'SOURCE' { 'Matched training comparison' }
+                        'OFFICIAL' { 'FinQA / TAT-QA full benchmark' }
+                    }
                     $code = $Matches[2]
                     Write-Receipt "$($Matches[1]) $code"
                     $message = if ($code -eq '0') { "GB10: $label completed." } else { "GB10: $label stopped (exit $code)." }
                     try { Show-Milestone $message } catch { Write-Receipt "TOAST_ERROR $($_.Exception.Message)" }
                 }
             }
-        if ($shown.Count -lt 2) {
+        if (-not ($shown.Contains('PILOT') -and $shown.Contains('OFFICIAL'))) {
             Write-Receipt "RECONNECT ssh_exit=$LASTEXITCODE"
             Start-Sleep -Seconds 15
         }
