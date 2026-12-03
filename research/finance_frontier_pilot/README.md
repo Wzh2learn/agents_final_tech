@@ -268,17 +268,19 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 ### 对标提速与温控试跑
 
-**12 月 3 日状态。** 六槽八臂已验收 FinQA 96/1,147、TAT-QA 96/718，计费齐全的共同题分别为 95、96。匹配续训首臂已过 46/250 次更新和 7 次进程内冷却，接续在 `fixed_update_extension_v1/` 下查 `matched_after_native_v1/status`、`new/run/optimizer_thermal.jsonl` 和活进程。TAT-QA 四槽 32 题已通过 GB10 参数预检，排队进程等待同一调度锁释放并确认 27B 就绪。见 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_control_cool300_pilot_v1/status` 与 `research/finance-k4-port-isolation`（`ff6eb3fc`）。
+**12 月 3 日 08:01 核实。** 六槽八臂已验收 FinQA 96/1,147、TAT-QA 96/718，计费齐全的共同题分别为 95、96。匹配续训首臂为 224/250 次更新、36 次进程内冷却。TAT-QA 四槽 32 题已通过参数预检并排队，等待同一调度锁释放及 27B 就绪。四槽状态见 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_control_cool300_pilot_v1/status`，入口为 `research/finance-k4-port-isolation`（`ff6eb3fc`）。
+
+**接续时先查现役队列。** 在 `training/scale_4000_v1/fixed_update_extension_v1/` 下查 `matched_after_native_v1/status`、`new/run/optimizer_thermal.jsonl` 或 `replay/run/optimizer_thermal.jsonl`、各臂 `run/RESULT.json` 与活进程。原协调器会交接两臂训练和 TRAIN194 评估，已有后台进程负责产出 `ADAPTER_SELECTION_RESULT.json`。看到运行或等待温控的进程时沿用原队列。GPU 安全交接后，依次按下列试跑和验收条件推进。
 
 1. **先验证 5 分钟常规冷却。** 回放六个已验收六槽块的 21 次批内冷却，各次约 301 秒已达标，机内读数 47.8–51.8°C、GPU 45–49°C。按原读数截短可省合计约 3 小时 31 分钟。一块未验收的 TAT-QA 采集中，有一次等了约 24.6 分钟才连续达标。现行续训前八次冷却在约 302 秒均已达标。四槽试跑保留换模前 900 秒，只在载入 ODA 后及八臂之间试 300 秒且连续 180 秒达标。若过热或传感器状态未知，恢复 900 秒并重新检查。实际提速与连续负载热表现以首块为准。
-2. **合并 GPU 预约。** 五个已验收的六槽块从停止 ODA 到 27B 就绪的中位数为 275.5 秒，批前冷却另计 904.9 秒。两库按同库完整 32 题块两两合并，可少恢复 27B 约 28 次，按原用时估算节约约 2 小时 9 分钟。先试同一预约接两个 32 题块，每块独立 ODA、角色会话、作者级联随机初态、实际请求和温控，预约结束恢复 27B。首块请求对账及结果完整验收后才启动次块。基线冻结拟合结果可在证实逐题选路相同后复用。正式对标保留八臂逐题独立实跑，准备、换模和冷却时间单列。
+2. **合并 GPU 预约。** 五个已验收的六槽块从停止 ODA 到 27B 就绪的中位数为 275.5 秒，批前冷却另计 904.9 秒。两库按同库完整 32 题块两两合并，可少恢复 27B 约 28 次，按原用时估算节约约 2 小时 9 分钟。四槽单块实跑验收后，在同一预约接两个 32 题块。每块有独立 ODA、角色会话、作者级联随机初态与实际请求。首块验收且引擎排空后，块间至少冷却 900 秒并连续 180 秒达标，再起次块。预约结束恢复 27B。入口为 `research/finance-k4-reservation`（`c5f69cbf`）的 `--joint-timing --two-isolated-blocks`，已通过模拟检查。基线冻结拟合结果可在证实逐题选路相同后复用。正式对标保留八臂逐题独立实跑，准备、换模和冷却时间单列。
 3. **四槽首块前移。** 在下一安全 GPU 交接用现行控制权重验收一个四槽八臂块，记录真实用时和热表现。匹配 1,000 题两臂用于估计增量与选模。后续用选定权重采齐两个官方全集，六槽和四槽或不同负载协议各自报告。局部首块用于验证运行方案。
 
 正式三轴对比以八臂用量完整的共同题集为分母。准确率和用量的配对区间按报告重采样，墙时按并发区块重采样。前沿标签根据点估计给出；每对的区间不构成跨两库、全部对照的联合区间。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
-六槽 FinQA 首个同题 32 题已完成一次八臂配对，全部用量已知。整块采集由旧四槽试跑的 9,757.09 秒缩短至 7,396.69 秒（24.2%）。两次是独立计时，六槽采用统一编译口径。六槽同批紧凑级联与 DeepSeek 直跑均为 24/32，分别使用 49,810／57,743 tokens，平均每题墙时 13.31／40.42 秒。紧凑级联在该批准确率、用量和墙时同时优于另六臂。后续采用统一六槽协议覆盖两库。见 `finance_frontier_benchmark_20261120_v2/joint_full_timing_finqa_uniform_steady_k6_v1/shards/00000/collection.json`。
+六槽 FinQA 首个同题 32 题已完成一次八臂配对，全部用量已知。整块采集由旧四槽试跑的 9,757.09 秒缩短至 7,396.69 秒（24.2%）。两次是独立计时，六槽采用统一编译口径。六槽同批紧凑级联与 DeepSeek 直跑均为 24/32，分别使用 49,810／57,743 tokens，平均每题墙时 13.31／40.42 秒。紧凑级联在该批准确率、用量和墙时同时优于另六臂。原六槽协议用于两库早期采集。见 `finance_frontier_benchmark_20261120_v2/joint_full_timing_finqa_uniform_steady_k6_v1/shards/00000/collection.json`。
 
 该 32 题块中，CAR 和两种 BudgetVerify 合计占采集时间的 68.0%。140 次本地 ODA 调用中，模型步骤占调用墙时的 98.6%。沿用六槽设置。磁盘原占用 24,676 MiB，其中 npm 缓存及 `node_modules` 占 99.1%。[缓存去重工具](compact_timing_caches.py)逐字节比较 npm 包缓存，只处理已验收、无计时写入的批次。对该已结束批次去重后占 8,220 MiB，32 道配对题的八臂分数及墙时复算一致。默认预览，加 `--apply` 执行。
 
