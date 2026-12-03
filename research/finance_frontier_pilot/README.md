@@ -1,5 +1,7 @@
 # 强基座金融数值推理
 
+**当前主线。** 全量目标是 FinQA 1,147 题和 TAT-QA 718 题的八臂同条件准确率、用量及端到端墙时。旧回执已给出全量准确率和用量复算，现行四槽 v3 正在采集首块。独立来源训练对照在首块验收、27B 恢复后自动接入。运行入口与温控见[对标提速与温控试跑](#对标提速与温控试跑)。
+
 ## 联合紧凑主力实验
 
 2026-11-27 启动 3,000 题共享 LoRA。FinQA 1,200 题（单步 728、多步 472），TAT-QA 1,800 题（单步、多步各 900），其中 630 题经执行确认调整了尺度。冻结训练、校准 128 题和难例探针 112 题采用互斥来源，排除官方评测及已登记的 IJCNN 封存来源。训练只使用 GB10，目录为 `~/wzh/research_evidence/finance_frontier_joint_compact_20261127_v1/`，`data/summary.json` 和 `training/run/{PLAN,LIVE,RESULT}.json` 提供证据入口。
@@ -310,13 +312,13 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 ### 对标提速与温控试跑
 
-**现役接续。** TRAIN194 选模保留现行普通续训权重。两组续训各完成 1,000 题、250 次更新和零教师请求，TRAIN194 每组 388 份原生回执均通过服务端请求对账。难例四采样为现行 53、新例续训 52、回放续训 54/98，总分均为 136/194，回放在普通 FinQA 从 20/32 降至 19/32。结果见 `ADAPTER_SELECTION_RESULT.json`。12 月 4 日 01:07，四槽首块在 Author Cascade 臂触发温控硬停，连续机内热点 89.1°C 和 88.6°C，GPU 为 72°C。该块未验收。保留热停和恢复回执，下一次试跑需在每臂内分批排空并复查温度。历史六槽八臂两库各验收 96 道，计费齐全的共同题分别为 95、96。
+**现役权重。** TRAIN194 选模保留普通续训权重。两组续训各使用 1,000 题、250 次更新和零教师请求，TRAIN194 每组 388 份原生回执均通过服务端请求对账。难例四采样为现行 53、新例续训 52、回放续训 54/98，总分均为 136/194，回放在普通 FinQA 从 20/32 降至 19/32。见 `ADAPTER_SELECTION_RESULT.json`。历史六槽八臂两库各验收 96 道，计费齐全的共同题分别为 95、96。首次四槽在 12 月 4 日 01:07 触发温控硬停，连续机内热点 89.1°C、88.6°C，GPU 为 72°C。该现场保留在原命名空间。
 
 重放这三组共 1,164 份原生回执后，在 98 道 TAT-QA 难例上，现行、新例续训、回放续训分别有 37／36／34 道的四个候选全错，另有 8／10／10 道含正确候选但选错。新例和回放在整个 TRAIN194 上相对现行均为救回 3、错改 3。现行四路一致但答错的 25 道 TAT-QA 难题里，两组续训各提供正确候选的 3 道完全重合；直接使用分歧时的续训选答，两臂分别净增 0、1 道。保留单适配器。接下来的独立来源对照沿用同一面板，分别比较正确候选覆盖、实际选对数与配对救回／错改。复算入口为 `b1494cfd` 的 `compare_fixed_update.py`，原始回执与题序见 `ADAPTER_SELECTION_RESULT.json`。
 
 复用 TRAIN194 七个模型或提示配置的 1,358 份四采样回执。98 道 TAT-QA 难题使用相同采样种子，现行模型有 37 道无正确候选，其余六组取并集只能补出 9 道。短规划单独补出 7 道，含 4 道原四路一致错题。保持四个候选总数，以现行两条、短规划两条遍历 36 种组合，难题平均答对 54.56 道（现行 53、纯短规划 56）。采样种子不同的常规 TAT-QA 64 题上为 62.5（现行 63）。普通续训、成对和偏好均未在难题混采中超过现行 53。短规划在难题上有局部互补性，混用两种提示的实际成本需单独测量。正式对照继续用冻结权重和门控，先检验独立训练来源能否改善生成。见 GB10 `analysis/semantic_pair_extension_v1/archived_checkpoint_complementarity.{py,json}`。
 
-恢复上下文先查已有进程和回执。GB10 实验根目录为 `~/wzh/research_evidence/finance_frontier_joint_compact_20261127_v1/`。在 `training/scale_4000_v1/fixed_update_extension_v1/` 读取 `matched_after_native_v1/{pid,status,exit.status}`、各臂 `run/optimizer_thermal.jsonl` 的末次更新和 `run/RESULT.json`。原协调器负责两臂及 TRAIN194，选模进程生成 `ADAPTER_SELECTION_RESULT.json`。四槽试跑和全量队列的入口见下文。运行中或等待温控时沿用原进程。队列异常退出时从已验收前缀接续。
+恢复上下文先查已有回执。GB10 实验根目录为 `~/wzh/research_evidence/finance_frontier_joint_compact_20261127_v1/`。试跑查 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_bounded_thermal_v3/{pid,status,exit.status}`，训练对照及全量接续查 `serving/official_k4_bounded_thermal_v3/`。运行中沿用原进程。队列异常退出时核对温控、27B 恢复和网关后，从已验收前缀接续。
 
 1. **在单臂内排空后复查温度。** 原四槽首块在加载后冷却 302 秒至 48.7°C。Author Cascade 入场为 55.3°C，运行约 5 分 35 秒后触发热停。新版每臂至多四题一组，排空后再检查温度并按 300 或 900 秒冷却，仍需连续 180 秒达标。两库保持相同准入规则，冷却另计，每题计时从该题实际提交开始。下一次试跑验证效果。
 2. **同库双块共用一次 GPU 预约。** 首块实测验收后执行。同库两个完整 32 题块各自保留独立引擎、角色会话、随机初态与八臂请求。首块验收并排空后，块间至少冷却 900 秒并连续 180 秒达标。两块结束后恢复 27B。入口已通过模拟，按历史换模耗时估算少恢复约 28 次、省约 2 小时 9 分钟。准备、换模和冷却单列，正式对标继续逐题实测各臂墙时。基线拟合产物仅在逐题选路一致时复用。
@@ -330,11 +332,11 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 两库全量按同一权重、端口、门控和温控指纹采集。双块入口只接受两个完整相邻块。从零开始时，FinQA 先做 17 对，再在偏移 1088 和 1120 分别单跑 32、27 题；TAT-QA 做 11 对，在 704 单跑 14 题。尾块仍传 `--cases 32`，由官方分母截短。已有试跑仅在指纹一致时续采。全量导出用同一工作树的 `plot_frontiers.py --joint-pareto FINQA_NAMESPACE TATQA_NAMESPACE --output OUTPUT`，由驱动核对两库完整分母。
 
-全量续采入口在 `research/finance-k4-thermal-recovery`（`f0c06a39`）。用 `FINANCE_K4_BOUNDED_ADMISSION=1 bash run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE` 查看下一块。入口按选定权重与门控核对题序，逐次检查新容器回执、完整分片和 27B 恢复，再清理关闭分片的重复缓存并续采。两库收齐后导出八臂三轴对比，以及等接管数和等成本 Risk。分组温控的本地测试 46 项及 GB10 针对性测试 2 项通过。重试入口已在 GB10 通过 shell 检查与预检，真实续采待首块交接。
+v3 全量续采入口在 `research/finance-k4-source-window`。首块验收后，在该分支的 `research/finance_frontier_pilot/` 下以 `FINANCE_K4_BOUNDED_ADMISSION=1 FINANCE_K4_CLOUD_AWARE_ADMISSION=1 bash run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE` 查看下一块。两库命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v3`。入口逐次核对权重、门控、题序、新容器回执、完整分片和 27B 恢复，再复用已验收回执。两库收齐后导出八臂三轴对比，以及等接管数和等成本 Risk。
 
 12 月 4 日 01:53，分组温控 v1 试跑在首个计时请求之前因引擎日志多出一个成功生成请求而退出，现场无温控硬停，验收 0 题，27B 已恢复。v2 在冷却后从系统分配新的本机端口，要求引擎零生成入场并逐块对账。成功后，全量队列从该试跑回执读取同一端口。v2 准备冷却至少 300 秒，连续达标 180 秒，硬停规则沿用。两个命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v2`。试跑回执在既有队列下的 `joint_timing_tatqa_k4_bounded_thermal_v2/`，验收后自动接续 `serving/official_k4_bounded_thermal_v2/`。v1 全部回执保留。
 
-已登录的 Windows 用户可用 Windows PowerShell 5.1 启动[阶段提醒](../../scripts/research/watch_finance_milestones.ps1)，传入 `-BoundedAdmission -BoundedVersion 2` 监听 v2 队列。它用一次 SSH 连接监听结束回执，本机提醒与日志独立于 GB10 的运行和温控。v2 日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v2.log`。
+Windows 阶段提醒运行于 `research/finance-k4-source-window` 的 `scripts/research/watch_finance_milestones.ps1`（`053ab5da`）。启动参数为 `-BoundedAdmission -BoundedVersion 3`，监听首块验收、来源配对训练出分或失败、全量对照结束。日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v3.log`。
 
 12 月 4 日，v2 首两组 `deepseek-direct` 执行后，机内热点约 49°C、GPU 46°C，入场温度合格，仍完成了 301.62 秒间隔冷却。用两库各三个已验收块回放四题一组的调度，在温度采样均合格的假设下，只豁免纯云端组的间隔等待，FinQA 每块平均可省 30–50 分钟，TAT-QA 可省 35–55 分钟。两档用归档请求耗时和归档逐题耗时估算，线上净节省待实测。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_only_interval_replay_v1.json`。
 
