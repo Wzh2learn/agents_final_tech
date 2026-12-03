@@ -70,6 +70,12 @@ def main():
     public, gold, identity = grade.read_panel(Path(frozen['panel']), None)
     grade.require(len(public) == 194 and identity == frozen['sha256'], 'TRAIN194 inputs differ')
     groups = frozen['group_ids']
+    comparison_groups = {
+        **groups,
+        'tatqa/table_text': [
+            key for key in groups['all194'] if key[0] == 'tatqa' and gold[tuple(key)]['answer_from'] == 'table-text'
+        ],
+    }
     anchor = Namespace(incumbent=study / 'serving/joint_preference_control_eval_v1/measurements',
                        incumbent_report=protocol.with_name('TRAIN194_REPORT.json'))
     incumbent, binding, baseline_counts = grade.incumbent_measurements(
@@ -113,7 +119,7 @@ def main():
                           and data[arm][2] == old['counts'][arm], f'{arm}: archived counts or receipts differ')
     left, right = names
     strict_gains_beyond_scale = {}
-    for name, keys in groups.items():
+    for name, keys in comparison_groups.items():
         strict_gains_beyond_scale[name] = {}
         for arm, other in ((left, right), (right, left)):
             scores, opponent = data[arm][0], data[other][0]
@@ -125,10 +131,12 @@ def main():
     print(json.dumps({
         'scope': 'archived verifier check' if args.archive_self_check else 'operator-matched TRAIN194',
         'counts': {'control': baseline_counts, **{arm: data[arm][2] for arm in names}},
-        'source_pair': grade.summarize(groups, public, data[left][0], data[right][0], names=names, metrics=METRICS),
+        'source_pair': grade.summarize(comparison_groups, public, data[left][0], data[right][0],
+                                       names=names, metrics=METRICS),
         'strict_candidate_gains_beyond_other_arm_scale_bound': strict_gains_beyond_scale,
         'vs_control': {
-            arm: grade.summarize(groups, public, data[arm][0], incumbent, names=(arm, 'control'), metrics=METRICS)
+            arm: grade.summarize(comparison_groups, public, data[arm][0], incumbent,
+                                 names=(arm, 'control'), metrics=METRICS)
             for arm in names
         },
         'receipts': {'control': binding, **{arm: data[arm][1] for arm in names}},
