@@ -292,6 +292,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 GB10 队列位于 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/`。四槽试跑查 `joint_timing_tatqa_k4_control_cool300_pilot_v1/{pid,status}`（`ff6eb3fc`）。12 月 3 日 12:13 启动的全量接续查 `official_after_verified_pilot_v1/{pid,status,console.log,exit.status}`。该队列待两臂和 TRAIN194 正常退出、选模报告发布、四槽试跑通过回执验收后取 GPU。留用原权重时复用门控与同指纹 TAT-QA 首块，续训权重胜出时先用 `40646a5e` 校准 TRAIN128，再用 `4ffdf73a` 从两库新命名空间开始。
 
+已登录的 Windows 用户可以用 Windows PowerShell 5.1 启动[阶段提醒](../../scripts/research/watch_finance_milestones.ps1)。它用一次 SSH 连接监听两个队列的结束回执，向本机发送成功或失败通知，记录于 `%LOCALAPPDATA%\JinRongResearch\finance-milestones.log`。GB10 的运行和温控由原队列管理。
+
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
 六槽 FinQA 首个同题 32 题已完成一次八臂配对，全部用量已知。整块采集由旧四槽试跑的 9,757.09 秒缩短至 7,396.69 秒（24.2%）。两次是独立计时，六槽采用统一编译口径。六槽同批紧凑级联与 DeepSeek 直跑均为 24/32，分别使用 49,810／57,743 tokens，平均每题墙时 13.31／40.42 秒。紧凑级联在该批准确率、用量和墙时同时优于另六臂。原六槽协议用于两库早期采集。见 `finance_frontier_benchmark_20261120_v2/joint_full_timing_finqa_uniform_steady_k6_v1/shards/00000/collection.json`。
