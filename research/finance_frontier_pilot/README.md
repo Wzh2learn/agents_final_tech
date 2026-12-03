@@ -60,6 +60,8 @@
 
 冻结普通续训适配器和四采样选答，独立 TRAIN112 各以 0.60 和 0.30 实测 112 次本地请求。降至 0.30 时，FinQA／TAT-QA 正确数分别持平于 11/16、86/96（R0/H0）。正确候选覆盖从 12→11、89→87，四个候选一致且都错从 3→4、6→8。两档物理预填充均为 108,800 tokens，逻辑总用量为 118,644／118,464 tokens，校内调用为零。沿用 0.60。回执位于 `serving/compact_lower_temperature_train_pair_v1/`，判分复算见 GB10 `analysis/compare_sample_counts_v1/lower_temperature_train_pair_report.json` 和分支 `research/finance-fixed-update-serving`（`a82b2d5f`）。
 
+用普通续训的原生四采样回执检验提前停止。两条均可执行且终值及尺度相同就提前选答，否则保留原四采样。取原请求的前两条时，TRAIN128、Hard112、TRAIN194 可提前结束 106、99、169 道，候选数量分别少 41.4%、44.2%、43.6%，本地正确数从 99／97／136 变为 98／97／136。对六个两候选组合取平均，正确数为 98.33／96.67／135.17。历史记录尚无原生两采样或动态采样实测。该回放只估计候选数量与本地得分，实际生成、预填充和墙时需另测，正式接管仍用冻结四采样。见 GB10 `analysis/compare_sample_counts_v1/two_sample_budget_replay_train.json`。
+
 在 TRAIN194 原生回执中，给相同的四个普通续训候选分别补一个同模型或 DPO 适配器的贪心候选。TAT-QA 困难组的正确候选覆盖三者均为 61/98，两种补选的输入与输出用量各自相同。全组覆盖为 146／147／146，唯一增量来自同模型补出的新 FinQA 算式。最低 token 置信度直接比较时，DPO 补选较四采样救回 1 题、错改 3 题。当前不增加这次调用。见 GB10 `analysis/semantic_joint_preference_run_v1/adapter_diversity_replay/`。
 
 重排后剩余的独立 TRAIN 错题中，FinQA 6/6 和 TAT-QA 9/10 都没有正确候选。另用原适配器首答处理 380 道互斥来源的 TAT-QA TRAIN 题（300 道多步）。329 题正确，378 题可执行，得到 49 道可执行错题。加入两库各 49 道按步数匹配的回放后续训 37 步，训练用时 269 秒，校内调用为零。独立 112 题复测中，FinQA 贪心和四采样分别持平于 11/16 和 10/16。TAT-QA 贪心持平于 86/96，四个候选中至少一个正确的题从 87→89/96，增量全为单步题，多数投票从 82 降至 80/96（R1/H3）。沿用原适配器。见 `training/hard_adapt_v1/`、`serving/queued_hard_recheck_v1/paired_report.json`。
