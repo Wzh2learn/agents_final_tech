@@ -1,4 +1,4 @@
-"""Check or execute one arm of the frozen matched source-diversity training."""
+"""Check, execute, or locate a sealed matched source-diversity training arm."""
 
 import argparse
 from collections import Counter
@@ -171,6 +171,29 @@ def check(study):
     return plans, rows, schedule
 
 
+def verified_adapter(out, arm, plan):
+    """Verify the sealed training arm against its independently reconstructed plan."""
+    plan_path, result_path = out / 'PLAN.json', out / 'RESULT.json'
+    require(plan_path.resolve(strict=True) == plan_path and result_path.resolve(strict=True) == result_path,
+            'The training plan or result resolves outside its expected location')
+    plan_bytes = plan_path.read_bytes()
+    require(json.loads(plan_bytes) == plan, 'The saved plan differs from the frozen matched arm')
+    result = json.loads(result_path.read_bytes())
+    require(result['status'] == STATUS and result['arm'] == arm
+            and result['plan_sha256'] == sha256(plan_bytes).hexdigest() and result['http_model_requests'] == 0
+            and all(result[key] == plan[key] for key in TOTAL_FIELDS),
+            'The training result differs from the frozen matched arm')
+    saved = result['adapters']
+    checkpoint = out / f'adapter_{plan["examples"]:04d}'
+    require(len(saved) == 1 and saved[0]['examples'] == plan['examples']
+            and Path(saved[0]['directory']) == checkpoint
+            and set(saved[0]['artifacts']) == {'adapter_config.json', 'adapter_model.safetensors'}
+            and all((checkpoint / name).resolve(strict=True) == checkpoint / name
+                    and digest(checkpoint / name) == checksum for name, checksum in saved[0]['artifacts'].items()),
+            'The final checkpoint differs from the training receipt')
+    return checkpoint
+
+
 def train(study, arm, plan, rows, updates):
     hold_value = os.environ.get('GB10_THERMAL_HOLD_FILE')
     require(os.environ.get('FINANCE_SOURCE_DIVERSITY_COORDINATOR') == '1' and hold_value,
@@ -198,28 +221,17 @@ def train(study, arm, plan, rows, updates):
     out.mkdir(mode=0o700, parents=True)
     engine.base.write_json(out / 'PLAN.json', plan)
     driver.run_arm(engine, out, plan, rows, updates)
-    result = json.loads((out / 'RESULT.json').read_bytes())
-    require(result['status'] == STATUS and result['arm'] == arm
-            and result['plan_sha256'] == digest(out / 'PLAN.json') and result['http_model_requests'] == 0
-            and all(result[key] == plan[key] for key in TOTAL_FIELDS),
-            'The training result differs from the frozen matched arm')
-    saved = result['adapters']
-    checkpoint = out / f'adapter_{plan["examples"]:04d}'
-    require(len(saved) == 1 and saved[0]['examples'] == plan['examples']
-            and Path(saved[0]['directory']) == checkpoint
-            and set(saved[0]['artifacts']) == {'adapter_config.json', 'adapter_model.safetensors'}
-            and all(digest(checkpoint / name) == checksum for name, checksum in saved[0]['artifacts'].items()),
-            'The final checkpoint differs from the training receipt')
+    verified_adapter(out, arm, plan)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('study', type=Path)
-    parser.add_argument('action', choices=('check', 'train'))
+    parser.add_argument('action', choices=('check', 'train', 'adapter'))
     parser.add_argument('arm', nargs='?', choices=ARMS)
     args = parser.parse_args()
-    if (args.action == 'train') != (args.arm is not None):
-        parser.error('Specify one arm for train, or only STUDY check')
+    if (args.action == 'check') != (args.arm is None):
+        parser.error('Specify one arm for train or adapter, or only STUDY check')
     try:
         study = args.study.resolve(strict=True)
         plans, rows, updates = check(study)
@@ -227,6 +239,8 @@ def main():
             print(json.dumps({'status': 'CPU_CHECKED', 'manifest_sha256': MANIFEST_SHA256,
                               'arms': {arm: {key: plan[key] for key in TOTAL_FIELDS}
                                        for arm, plan in plans.items()}}, sort_keys=True))
+        elif args.action == 'adapter':
+            print(verified_adapter(study / FIT / args.arm / 'run', args.arm, plans[args.arm]))
         else:
             train(study, args.arm, plans[args.arm], rows[args.arm], updates)
     except (OSError, KeyError, TypeError, ValueError) as error:

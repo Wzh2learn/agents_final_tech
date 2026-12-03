@@ -18,6 +18,8 @@ plan_arm=
 preference_arm=
 selected_inputs=()
 source_arm=
+source_eval_arm=
+source_experiment=0
 case ${1:-} in
     --source-diversity-check)
         [[ $# == 1 ]]
@@ -27,17 +29,11 @@ case ${1:-} in
         source_arm=${2:-}
         [[ $# == 2 && ( $source_arm == new_source || $source_arm == seen_source ) ]]
         shift 2
-        source_queue="$study/serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/supervisor.lock"
-        test -f "$source_queue"
-        exec {source_scheduler}<>"$source_queue"
-        if ! flock -n "$source_scheduler"; then
-            echo 'The official timing scheduler currently owns the research slot.' >&2
-            exit 75
-        fi
-        test ! -e "$study/training/source_diversity_matched_v1/$source_arm/run"
-        "$python" -B "$driver/run_source_diversity_train.py" "$study" check
-        preference_arm=control
-        train="$study/training/semantic_joint_preference_run_v1/control/run"
+        ;;
+    --source-diversity-adapter)
+        source_eval_arm=${2:-}
+        [[ $# == 2 && ( $source_eval_arm == new_source || $source_eval_arm == seen_source ) ]]
+        shift 2
         ;;
     --hard-adapter)
         shift
@@ -67,6 +63,34 @@ case ${1:-} in
         shift 6
         ;;
 esac
+if [[ -n $source_arm || -n $source_eval_arm ]]; then
+    source_experiment=1
+    source_queue="$study/serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/supervisor.lock"
+    test -f "$source_queue"
+    exec {source_scheduler}<>"$source_queue"
+    if ! flock -n "$source_scheduler"; then
+        echo 'The official timing scheduler currently owns the research slot.' >&2
+        exit 75
+    fi
+    if [[ -n $source_arm ]]; then
+        test ! -e "$study/training/source_diversity_matched_v1/$source_arm/run"
+        "$python" -B "$driver/run_source_diversity_train.py" "$study" check
+        preference_arm=control
+        train="$study/training/semantic_joint_preference_run_v1/control/run"
+    else
+        if [[ $panel != "$study/analysis/semantic_pair_extension_v1/panel" ||
+                ${GB10_THERMAL_GUARD_SCRIPT:-} != "$HOME/wzh/thermal/gb10_thermal_guard.py" ||
+                ! -s $GB10_THERMAL_GUARD_SCRIPT || ${GB10_THERMAL_HOLD_FILE:-} != "$study/serving/"* ||
+                -e $GB10_THERMAL_HOLD_FILE || -L $GB10_THERMAL_HOLD_FILE ||
+                -n ${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
+            echo 'Source-diversity evaluation requires the frozen TRAIN194 panel and its own thermal supervisor.' >&2
+            exit 2
+        fi
+        adapter=$("$python" -B "$driver/run_source_diversity_train.py" "$study" adapter "$source_eval_arm")
+        train="$study/training/source_diversity_matched_v1/$source_eval_arm/run"
+        set -- --n 1 4 --workers 4 --max-tokens 80
+    fi
+fi
 restore_status="$train/restore_teacher/status"
 if [[ -n $plan_arm ]]; then
     restore_status="$study/training/planning_v1/restore_teacher/status"
@@ -105,6 +129,16 @@ out="$study/serving/$label"
 image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
 alias=oda-compact-joint
 port=18157
+if [[ -n $source_eval_arm ]]; then
+    port=$("$python" -B - <<'PY_SOURCE_PORT'
+import socket
+
+with socket.socket() as listener:
+    listener.bind(('127.0.0.1', 0))
+    print(listener.getsockname()[1])
+PY_SOURCE_PORT
+    )
+fi
 joint_reference=()
 selected_gate=()
 two_blocks=0
@@ -322,7 +356,7 @@ for ((attempt=0; attempt<15; attempt++)); do
 done
 grep -Fxq 0 "$study/training/supervisor/exit"
 grep -Fxq ready "$restore_status"
-if ((!${#selected_inputs[@]})); then
+if ((!${#selected_inputs[@]})) && [[ -z $source_eval_arm ]]; then
 adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$preference_arm" <<'PY'
 from pathlib import Path
 import json
@@ -511,7 +545,7 @@ PY
         fi
         (
             cd "$lease_repo" || exit 1
-            if [[ -n $source_arm ]]; then exec {source_scheduler}>&-; fi
+            if ((source_experiment)); then exec {source_scheduler}>&-; fi
             export PYTHONPATH="$lease_repo/research/finance_frontier_pilot:$lease_repo:$lease_repo/src"
             nohup setsid "$python" -u -B "$out/restore_teacher/restore.py" \
                 </dev/null >"$out/restore.log" 2>&1 &
@@ -523,6 +557,13 @@ PY
                 [[ $ready == *qwen38-27b-fp8* ]] &&
                 lslocks -rn -o PID,PATH | awk -v lock="$lock" '$2==lock{held=1} END{exit !held}'; then
             printf 'ready\n' >"$out/restore.status"
+            if [[ -n $source_arm ]]; then
+                source_result="$study/training/source_diversity_matched_v1/$source_arm/run"
+                if [[ -s $source_result/RESULT.json ]]; then
+                    mkdir -p "$source_result/restore_teacher" &&
+                        printf 'ready\n' >"$source_result/restore_teacher/status" || exit 1
+                fi
+            fi
             exit "$rc"
         fi
         sleep 5
@@ -534,7 +575,7 @@ exec 9<>"$lock"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 if ((two_blocks || ${#selected_inputs[@]})); then no_thermal_hold; fi
-if [[ -n $source_arm ]]; then
+if ((source_experiment)); then
     no_thermal_hold
     metrics=$(curl -fsS --max-time 8 http://127.0.0.1:8006/metrics)
     awk '/^vllm:num_requests_(running|waiting)\{/{n++; if ($NF!=0) live++} END {exit (n<2 || live)}' <<<"$metrics"
@@ -685,8 +726,41 @@ if ((two_blocks)); then
     exit 0
 fi
 
+if [[ -n $source_eval_arm ]]; then no_thermal_hold; fi
 start_compact "$out" "$compact_name"
-if ((joint_batch)); then
+if [[ -n $source_eval_arm ]]; then
+    no_thermal_hold
+    "$python" -B - "$cid" <<'PY_SOURCE_EMPTY'
+import sys
+from live_policy_timing import local_generation_posts
+
+if local_generation_posts(sys.argv[1]):
+    raise SystemExit('Source-diversity evaluation requires a fresh local engine.')
+PY_SOURCE_EMPTY
+    "$python" -B -u "$driver/compact_consensus.py" --panel "$panel" --output "$out/measurements" \
+        --base "$base" --model "$alias" --serving-profile "$out/serving_profile.json" \
+        --metric-dir "$metric" --measure-exclusive-engine "$@" >"$out/eval.log" 2>&1
+    "$python" -B - "$out" "$panel" "$source_eval_arm" "$cid" <<'PY_SOURCE_SCORE'
+import json
+from pathlib import Path
+import sys
+
+from benchmark_actions import freeze, read_panel
+from live_policy_timing import local_generation_posts
+
+output, panel = map(Path, sys.argv[1:3])
+arm, container = sys.argv[3:]
+public, _, identity = read_panel(panel, None)
+cases = [json.loads(line) for line in (output / 'measurements/cases.jsonl').read_text().splitlines()]
+expected = {(row['dataset'], row['id'], n) for row in public for n in (1, 4)}
+keys = {(row['dataset'], row['id'], row['n']) for row in cases}
+count = local_generation_posts(container)
+if len(public) != 194 or len(cases) != len(keys) or keys != expected or count != len(expected):
+    raise SystemExit('Source-diversity native roster or local request count differs.')
+freeze(output / 'source_diversity_eval.json', {'arm': arm, 'panel': identity, 'questions': len(public),
+       'local_generation_http_200': count, 'samplings': [1, 4]})
+PY_SOURCE_SCORE
+elif ((joint_batch)); then
     joint_timing_batches run "${@:2}"
 elif [[ ${1:-} == --joint-timing ]]; then
     shift
