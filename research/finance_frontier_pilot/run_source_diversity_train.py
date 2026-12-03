@@ -16,10 +16,13 @@ SELECTION = Path('analysis/source_diversity_matched_train_v1.json')
 SERVING = Path('serving/joint_preference_control_calibration_v1/serving_profile.json')
 WARM = Path('training/semantic_joint_preference_run_v1/control/run/adapter_0256')
 DRIVER = Path('training/scale_4000_v1/fixed_update_extension_v1/train_matched.py')
+TRAIN194 = Path('analysis/semantic_pair_extension_v1/panel')
+EVAL_PROTOCOL = Path('analysis/semantic_joint_preference_run_v1/EVAL_PROTOCOL.json')
 MANIFEST_SHA256 = 'cdf38c2807022ab85ea35f33ebf7d9d48d55c9f9e77224f2d412d9b97b55e0f4'
 SELECTION_SHA256 = 'e375be5f27e6d6aa7c4a5ee2a86bbbad87409294d0f2e31a3726340e81931a51'
 SERVING_SHA256 = 'dd7d0e17b3be1a254ed188c5482e827525668a43837c264c266b88904de883fa'
 DRIVER_SHA256 = 'b06d02d6d83ccc87181591b0980405d75a552f7f65996e9d5a6c560db48ae927'
+EVAL_PROTOCOL_SHA256 = '4f70837ea0b089a0c552bf5579c95b1b09fbbfab1c3d60154dbe4be8115b0126'
 COUNTS = {'finqa': 187, 'tatqa': 281}
 STEPS, PER_STEP, MICROBATCHES, PADDED = 117, 4, 240, 502504
 STATUS = 'TRAINED_ODA_JOINT_COMPACT_FIXED_UPDATE'
@@ -123,6 +126,13 @@ def check(study):
             'The source-diversity CPU manifest does not match the frozen recipe')
     selection = json.loads(read_bound(study / SELECTION, SELECTION_SHA256))
     serving = json.loads(read_bound(study / SERVING, SERVING_SHA256))
+    evaluation = json.loads(read_bound(study / EVAL_PROTOCOL, EVAL_PROTOCOL_SHA256))
+    panel = evaluation['panels']['train194']
+    panel_root = study / TRAIN194
+    require(evaluation['scope'] == 'TRAIN only' and Path(panel['panel']) == panel_root
+            and set(panel['sha256']) == {'public.jsonl', 'references.jsonl'}
+            and all(digest(panel_root / name) == checksum for name, checksum in panel['sha256'].items()),
+            'The TRAIN194 evaluation panel changed')
     adapter = study / WARM
     artifacts = manifest['warm_adapter_files']
     result = json.loads(read_bound(adapter.parent / 'RESULT.json', serving['training_result_sha256']))
@@ -164,6 +174,7 @@ def check(study):
             'warm_adapter': artifacts, 'warm_training_result_sha256': serving['training_result_sha256'],
             'warm_serving_profile_sha256': SERVING_SHA256, 'manifest_sha256': MANIFEST_SHA256,
             'selection_sha256': SELECTION_SHA256, 'training_driver_sha256': DRIVER_SHA256,
+            'train194_sha256': panel['sha256'],
             'targets_sha256': manifest['files'][f'{arm}_targets.jsonl'],
             'encoded_sha256': manifest['files'][f'{arm}_encoded.jsonl'], 'http_model_requests': 0,
             'optimizer_boundary_cooling': {'minimum_seconds': 900, 'stable_ready_seconds': 180},
