@@ -9,7 +9,8 @@ import re
 from benchmark_actions import digest_file, read_panel
 from live_policy_timing import (
     JOINT_N, JOINT_POLICIES, JOINT_RATE, JOINT_STEADY_PLAN, OFFICIAL_COUNTS,
-    THERMAL_BOUNDED_DUTY, THERMAL_PILOT_DUTY, joint_history, joint_wave_cases, validate_official_panel,
+    THERMAL_BOUNDED_DUTY, THERMAL_CLOUD_AWARE_DUTY, THERMAL_PILOT_DUTY,
+    joint_history, joint_wave_cases, validate_official_panel,
 )
 from plot_frontiers import joint_workload_sha256
 
@@ -37,6 +38,8 @@ def accepted_prefix(benchmark, namespace, dataset, panel, endpoint, thermal):
         return None
     plan_path = root / 'joint_plan.json'
     plan = read(plan_path)
+    if plan.get('thermal_guard') != thermal:
+        raise ValueError(f'{namespace}: frozen thermal configuration differs from the requested profile')
     public, gold, panel_identity = panel
     public = [row for row in public if row['dataset'] == dataset]
     source = validate_official_panel(benchmark, dataset, public, gold)
@@ -49,8 +52,7 @@ def accepted_prefix(benchmark, namespace, dataset, panel, endpoint, thermal):
             or plan['case_order'] != order or tuple(plan['policies']) != JOINT_POLICIES
             or plan['gate_n'] != JOINT_N or plan['gate_rate'] != JOINT_RATE
             or plan['endpoint'] != endpoint or transport['live_endpoint'] != endpoint
-            or transport['archived_endpoint'] != 'http://127.0.0.1:18157/v1'
-            or plan['thermal_guard'] != thermal):
+            or transport['archived_endpoint'] != 'http://127.0.0.1:18157/v1'):
         raise ValueError(f'{namespace}: expected the frozen four-slot official workload')
     plan_hash = digest_file(plan_path)
     rows, attempts = joint_history(root / 'shards', plan, plan_hash)
@@ -94,12 +96,13 @@ def verify_pilot(prefix, receipt):
         raise ValueError('The pilot must use the frozen control serving and gate')
     bind_block(prefix, 0, 0, BLOCK, receipt)
     arms = prefix.rows[0]['arm_batches'].values()
-    if prefix.plan['thermal_guard']['schema'] == THERMAL_BOUNDED_DUTY['schema']:
+    thermal = prefix.plan['thermal_guard']
+    if thermal['schema'] in (THERMAL_BOUNDED_DUTY['schema'], THERMAL_CLOUD_AWARE_DUTY['schema']):
         waits = (group for arm in arms for group in arm['thermal_groups'])
-        minima = (300, 900)
+        minima = (thermal['cooldown_seconds'], thermal['unsafe_cooldown_seconds'])
     else:
         waits = iter(arms)
-        minima = (300,)
+        minima = (thermal['cooldown_seconds'],)
     if not any(wait['thermal_cooldown_seconds'] in minima
                and wait['thermal_wait_seconds'] >= wait['thermal_cooldown_seconds'] for wait in waits):
         raise ValueError('The accepted pilot did not record its required cooldown')
@@ -133,6 +136,7 @@ def main():
         parser.add_argument(f'--{name}', type=Path, required=True)
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--thermal-bounded-admission', action='store_true')
+    parser.add_argument('--thermal-cloud-aware-admission', action='store_true')
     command = parser.add_subparsers(dest='command', required=True)
     command.add_parser('next')
     check = command.add_parser('check')
@@ -142,11 +146,15 @@ def main():
     args = parser.parse_args()
     if args.finqa in (args.tatqa, args.pilot_namespace) or not 1024 <= args.port <= 65535 or args.port == 18157:
         parser.error('use distinct dataset namespaces and a private non-reference port')
+    if args.thermal_cloud_aware_admission and not args.thermal_bounded_admission:
+        parser.error('--thermal-cloud-aware-admission requires --thermal-bounded-admission')
     try:
         benchmark = args.benchmark.resolve(strict=True)
         panel = read_panel(benchmark / 'panel/eval', None)
         endpoint = f'http://127.0.0.1:{args.port}/v1'
         duty = THERMAL_BOUNDED_DUTY if args.thermal_bounded_admission else THERMAL_PILOT_DUTY
+        if args.thermal_cloud_aware_admission:
+            duty = THERMAL_CLOUD_AWARE_DUTY
         thermal = {**duty, 'script_sha256': digest_file(args.thermal_guard)}
         pilot = accepted_prefix(benchmark, args.pilot_namespace, 'tatqa', panel, endpoint, thermal)
         verify_pilot(pilot, args.pilot_receipt)

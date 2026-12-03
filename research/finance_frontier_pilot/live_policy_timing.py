@@ -59,6 +59,8 @@ THERMAL_PILOT_DUTY = {**THERMAL_DUTY, 'schema': 'gb10-pre-arm-thermal-pilot-v1',
                       'cooldown_seconds': 300, 'unsafe_cooldown_seconds': 900}
 THERMAL_BOUNDED_DUTY = {**THERMAL_PILOT_DUTY, 'schema': 'gb10-bounded-admission-thermal-v1',
                         'max_work_seconds': 180, 'admission_batch_rows': 4}
+THERMAL_CLOUD_AWARE_DUTY = {**THERMAL_BOUNDED_DUTY, 'schema': 'gb10-bounded-cloud-aware-thermal-v1',
+                            'elapsed_cooldown_exempt_policies': ['deepseek-direct', 'ds-first', 'qwen-first']}
 LEGACY_SERIAL_DRIVERS = {
     '427de38a89e70075940a4e1dc79f6cb27fd03e177d121ae78d1bcd4bc6c200b4',
     '8a9cbec1f2d5e1ee368b783dec372d2cf863414d71a3d9f10f7f636ef636a55a',
@@ -604,9 +606,10 @@ def bounded_steady_arm(pool, block, policy, measure, workers, campus_lock, therm
 
 
 def thermal_arm_guard(script, log, profile):
-    """Return a gate that runs while the previous arm is drained and before the next is admitted."""
+    """Return a gate that runs after all active routes have drained."""
     last_cooled = None
     unsafe_wait = profile.get('unsafe_cooldown_seconds')
+    exempt_policies = profile.get('elapsed_cooldown_exempt_policies', ())
     telemetry = ['--nvidia-smi-telemetry'] if unsafe_wait is not None else []
     command = [sys.executable, str(script)]
 
@@ -614,12 +617,13 @@ def thermal_arm_guard(script, log, profile):
         subprocess.run([*command, 'cooldown', '--seconds', str(seconds), '--stable-seconds',
                         str(profile['stable_seconds']), '--log', str(log), *telemetry], check=True)
 
-    def before_arm():
+    def before_arm(policy=None):
         nonlocal last_cooled
         started = monotonic()
         if digest_file(script) != profile['script_sha256']:
             raise RuntimeError('Thermal monitor differs from the frozen script')
         reason = None
+        skipped = False
         seconds = profile['cooldown_seconds']
         if last_cooled is None:
             reason = 'initial'
@@ -636,6 +640,14 @@ def thermal_arm_guard(script, log, profile):
                     stream.write(sample.stdout)
                 if sample.returncode == 2:
                     seconds = unsafe_wait
+            if reason == 'interval' and policy in exempt_policies and sample.returncode == 0:
+                try:
+                    state = json.loads(sample.stdout)
+                except (ValueError, UnicodeError) as error:
+                    raise RuntimeError('Cloud cooldown waiver requires a readable thermal sample') from error
+                if isinstance(state, dict) and state.get('status') == 'READY':
+                    reason = None
+                    skipped = True
         if reason is not None:
             short_wait = unsafe_wait is not None and seconds < unsafe_wait
             log_offset = log.stat().st_size if short_wait else None
@@ -651,6 +663,8 @@ def thermal_arm_guard(script, log, profile):
         receipt = {'thermal_wait_seconds': monotonic() - started, 'thermal_cooldown_reason': reason}
         if unsafe_wait is not None:
             receipt['thermal_cooldown_seconds'] = seconds if reason is not None else None
+        if exempt_policies:
+            receipt['elapsed_cooldown_skipped'] = skipped
         return receipt
 
     return before_arm
@@ -695,7 +709,7 @@ def reconcile_local_generation(container, root, block_records):
 
 
 def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=None, thermal_check=None,
-                 thermal_batch_rows=None, transport_root=None):
+                 thermal_batch_rows=None, thermal_cloud_aware=False, transport_root=None):
     """Yield complete blocks in frozen order and preserve the entire failed block."""
     campus_lock = Lock()
     block_width = steady_block or workers
@@ -709,8 +723,9 @@ def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=No
             batches, stop = {}, None
             for policy in order:
                 if thermal_batch_rows is not None:
+                    check_group = (lambda: thermal_check(policy)) if thermal_cloud_aware else thermal_check
                     measured, batch_wall, boundary = bounded_steady_arm(
-                        pool, block, policy, measure, workers, campus_lock, thermal_check, thermal_batch_rows)
+                        pool, block, policy, measure, workers, campus_lock, check_group, thermal_batch_rows)
                 else:
                     boundary = {}
                     if thermal_check is not None:
@@ -813,7 +828,11 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
         if steady_block is None or len(cases) > steady_block or local_generation_posts(args.compact_container) != 0:
             raise ValueError('Isolated transport requires one shard on a fresh local engine')
     thermal_batch_rows = None
-    if getattr(args, 'thermal_bounded_admission', False):
+    thermal_bounded = getattr(args, 'thermal_bounded_admission', False)
+    thermal_cloud_aware = getattr(args, 'thermal_cloud_aware_admission', False)
+    if thermal_cloud_aware and not thermal_bounded:
+        raise ValueError('Cloud-aware thermal admission requires bounded admission')
+    if thermal_bounded:
         if steady_block != 32 or workers != 4 or transport_root is None or thermal_check is None:
             raise ValueError('Bounded thermal admission requires an isolated four-slot thermal shard')
         thermal_batch_rows = THERMAL_BOUNDED_DUTY['admission_batch_rows']
@@ -825,7 +844,7 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
 
     produced = (wave_reports(args, cases, gold, measure, workers, joint_offset, steady_block=steady_block,
                              thermal_check=thermal_check, thermal_batch_rows=thermal_batch_rows,
-                             transport_root=transport_root) if workers > 1
+                             thermal_cloud_aware=thermal_cloud_aware, transport_root=transport_root) if workers > 1
                 else serial_reports(args, cases, gold, measure))
     with (root / 'outcomes.jsonl').open('x', encoding='utf-8') as stream:
         for report, stop in produced:
@@ -968,7 +987,7 @@ def joint_block_width(plan):
         thermal = plan['thermal_guard']
         profiles = (THERMAL_DUTY,)
         if workers == 4 and steady == 32 and plan.get('transport_relocation') is not None:
-            profiles += (THERMAL_PILOT_DUTY, THERMAL_BOUNDED_DUTY)
+            profiles += (THERMAL_PILOT_DUTY, THERMAL_BOUNDED_DUTY, THERMAL_CLOUD_AWARE_DUTY)
         if (steady is None or not isinstance(thermal, dict)
                 or not any(thermal == {**profile, 'script_sha256': thermal.get('script_sha256')}
                            for profile in profiles)
@@ -985,7 +1004,9 @@ def joint_block_width(plan):
     return steady or workers
 
 
-def validate_thermal_batch(batch, thermal, size):
+def validate_thermal_batch(batch, thermal, size, *, policy=None):
+    exempt_policies = thermal.get('elapsed_cooldown_exempt_policies', ())
+
     def check_receipt(receipt):
         duration = receipt.get('thermal_wait_seconds')
         reason = receipt.get('thermal_cooldown_reason')
@@ -998,9 +1019,13 @@ def validate_thermal_batch(batch, thermal, size):
             expected = (None,) if reason is None else waits
             if 'thermal_cooldown_seconds' not in receipt or receipt['thermal_cooldown_seconds'] not in expected:
                 raise ValueError('A thermal pilot arm requires its actual cooldown setting')
+        if exempt_policies:
+            skipped = receipt.get('elapsed_cooldown_skipped')
+            if type(skipped) is not bool or (skipped and (policy not in exempt_policies or reason is not None)):
+                raise ValueError('An elapsed cooldown waiver requires an eligible cloud-only policy')
 
     check_receipt(batch)
-    if thermal['schema'] != THERMAL_BOUNDED_DUTY['schema']:
+    if 'admission_batch_rows' not in thermal:
         return
     group_size = thermal['admission_batch_rows']
     sizes = [min(group_size, size - start) for start in range(0, size, group_size)]
@@ -1014,6 +1039,8 @@ def validate_thermal_batch(batch, thermal, size):
     if (batch['thermal_wait_seconds'] != sum(group['thermal_wait_seconds'] for group in groups)
             or any(batch[key] != groups[0][key] for key in ('thermal_cooldown_reason', 'thermal_cooldown_seconds'))):
         raise ValueError('A bounded thermal arm must reconcile its group waits and initial cooldown')
+    if exempt_policies and batch['elapsed_cooldown_skipped'] != groups[0]['elapsed_cooldown_skipped']:
+        raise ValueError('A cloud-aware thermal arm must reconcile its initial cooldown waiver')
 
 
 def joint_history(shards, plan, plan_hash):
@@ -1096,8 +1123,8 @@ def joint_history(shards, plan, plan_hash):
                         for item in row['arm_batches'].values()):
                     raise ValueError('A completed steady block must measure every planned route in each arm')
                 if slot == 0 and 'thermal_guard' in plan:
-                    for batch in row['arm_batches'].values():
-                        validate_thermal_batch(batch, plan['thermal_guard'], size)
+                    for policy, batch in row['arm_batches'].items():
+                        validate_thermal_batch(batch, plan['thermal_guard'], size, policy=policy)
                 buffer.append(row)
                 if len(buffer) == size:
                     if plan.get('transport_relocation') is not None:
@@ -1349,10 +1376,13 @@ def run(args, benchmark, ledger_root):
                 steady_profile['local_startup_recovery'] = BUN_STARTUP_RECOVERY
             thermal_script = getattr(args, 'thermal_guard_script', None)
             bounded_thermal = getattr(args, 'thermal_bounded_admission', False)
+            cloud_aware_thermal = getattr(args, 'thermal_cloud_aware_admission', False)
             if thermal_script is not None:
                 duty = (THERMAL_PILOT_DUTY if getattr(args, 'thermal_cooldown_seconds', 900) == 300
                         else THERMAL_DUTY)
-                if bounded_thermal:
+                if cloud_aware_thermal:
+                    duty = THERMAL_CLOUD_AWARE_DUTY
+                elif bounded_thermal:
                     duty = THERMAL_BOUNDED_DUTY
                 steady_profile['thermal_guard'] = {**duty, 'script_sha256': digest_file(thermal_script)}
             if steady is not None:
@@ -1498,6 +1528,8 @@ def main():
                         help='Minimum normal cooldown. Use 300 only for an isolated four-slot 32-question pilot')
     parser.add_argument('--thermal-bounded-admission', action='store_true',
                         help='Drain between four-question groups under the isolated 300-second thermal profile')
+    parser.add_argument('--thermal-cloud-aware-admission', action='store_true',
+                        help='Waive elapsed-only cooldowns for ready cloud-only groups under bounded admission')
     parser.add_argument('--compact-container', help='Verified running Docker container ID for optional compact policies')
     parser.add_argument('--upstream', type=Path)
     parser.add_argument('--author-deps', dest='author_dependency_path', type=Path)
@@ -1512,6 +1544,8 @@ def main():
         parser.error('300-second thermal cooldown requires an isolated four-slot 32-question timing pilot')
     if args.thermal_bounded_admission and args.thermal_cooldown_seconds != 300:
         parser.error('--thermal-bounded-admission requires the isolated 300-second thermal profile')
+    if args.thermal_cloud_aware_admission and not args.thermal_bounded_admission:
+        parser.error('--thermal-cloud-aware-admission requires --thermal-bounded-admission')
     if args.joint_workers > 1 and not args.joint_gate:
         parser.error('--joint-workers above one requires --joint-gate')
     if args.joint_isolated_actor_slots and (not args.joint_gate or args.joint_workers <= 1):

@@ -21,12 +21,18 @@ budget="$private/.finance_frontier_campus_budget"
 queue="$study/serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control"
 control="$study/serving/joint_preference_control_calibration_v1"
 selection="$study/training/scale_4000_v1/fixed_update_extension_v1/ADAPTER_SELECTION_RESULT.json"
-label=joint_timing_tatqa_k4_bounded_thermal_v2
-namespace=joint_full_timing_tatqa_k4_bounded_thermal_v2
-finqa_namespace=joint_full_timing_finqa_k4_bounded_thermal_v2
+version=2
+thermal_args=(--thermal-bounded-admission)
+if [[ ${FINANCE_K4_CLOUD_AWARE_ADMISSION:-0} == 1 ]]; then
+    version=3
+    thermal_args+=(--thermal-cloud-aware-admission)
+fi
+label="joint_timing_tatqa_k4_bounded_thermal_v$version"
+namespace="joint_full_timing_tatqa_k4_bounded_thermal_v$version"
+finqa_namespace="joint_full_timing_finqa_k4_bounded_thermal_v$version"
 receipt="$study/serving/$label"
 operation="$queue/$label"
-previous="$queue/joint_timing_tatqa_k4_bounded_thermal_v1"
+previous="$queue/joint_timing_tatqa_k4_bounded_thermal_v$((version - 1))"
 export GB10_THERMAL_GUARD_SCRIPT="$guard"
 export PYTHONPATH="$extensions/budgetverify-tabfm-deps-v1:$driver:$repo:$repo/src"
 
@@ -93,7 +99,7 @@ phase timing_32_questions
     --hold-file "$operation/thermal_hold.json" -- \
     bash "$driver/run_joint_compact_gb10.sh" "$study" "$study/data/official" "$label" \
         --joint-preference-adapter control --joint-timing --joint-gate "$control/train_gate.json" \
-        --thermal-guard-script "$guard" --thermal-cooldown-seconds 300 --thermal-bounded-admission \
+        --thermal-guard-script "$guard" --thermal-cooldown-seconds 300 "${thermal_args[@]}" \
         --joint-isolated-actor-slots --benchmark "$benchmark" --joint-workers 4 --joint-steady-block 32 \
         --retry-bun-startup --upstream "$extensions/cascade-routing" --author-deps "$extensions/cascade-router-deps" \
         --tabfm-checkpoint "$HOME/wzh/models/hf/tabfm-1.0.0-pytorch" --token-cap 12000000 \
@@ -103,10 +109,10 @@ phase timing_32_questions
     --finqa "$finqa_namespace" --tatqa "$namespace" \
     --pilot-namespace "$namespace" --pilot-receipt "$receipt" --port "$FINANCE_TIMING_LOOPBACK_PORT" \
     --thermal-guard "$guard" --reference-profile "$control/serving_profile.json" --gate "$control/train_gate.json" \
-    --thermal-bounded-admission next >"$operation/verified_next.txt"
+    "${thermal_args[@]}" next >"$operation/verified_next.txt"
 phase complete
 printf '0\n' >"$operation/exit.status"
 trap - EXIT INT TERM
 exec 8>&-
 exec env FINANCE_K4_BOUNDED_ADMISSION=1 bash "$driver/run_official_k4_gb10.sh" \
-    --run "$study" official_k4_bounded_thermal_v2 "$finqa_namespace" "$namespace"
+    --run "$study" "official_k4_bounded_thermal_v$version" "$finqa_namespace" "$namespace"

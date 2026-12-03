@@ -32,12 +32,20 @@ pilot_label=joint_timing_tatqa_k4_control_cool300_pilot_v1
 thermal_args=()
 port=34641
 if [[ ${FINANCE_K4_BOUNDED_ADMISSION:-0} == 1 ]]; then
-    pilot=joint_full_timing_tatqa_k4_bounded_thermal_v2
-    pilot_label=joint_timing_tatqa_k4_bounded_thermal_v2
+    version=2
     thermal_args=(--thermal-bounded-admission)
+    if [[ ${FINANCE_K4_CLOUD_AWARE_ADMISSION:-0} == 1 ]]; then
+        version=3
+        thermal_args+=(--thermal-cloud-aware-admission)
+    fi
+    pilot="joint_full_timing_tatqa_k4_bounded_thermal_v$version"
+    pilot_label="joint_timing_tatqa_k4_bounded_thermal_v$version"
     read -r port <"$queue/$pilot_label/loopback_port"
     [[ $port =~ ^[1-9][0-9]{3,4}$ ]]
     ((port >= 1024 && port <= 65535))
+fi
+if [[ ${FINANCE_K4_CLOUD_AWARE_ADMISSION:-0} == 1 ]]; then
+    [[ ${FINANCE_K4_BOUNDED_ADMISSION:-0} == 1 ]]
 fi
 pilot_receipt="$study/serving/$pilot_label"
 guard="$HOME/wzh/thermal/gb10_thermal_guard.py"
