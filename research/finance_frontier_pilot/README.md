@@ -166,6 +166,8 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 独立入口 `research/finance-source-diversity-worker`（`679dbdd4`）已绑定新配对，并在 GB10 运行 `run_joint_compact_gb10.sh STUDY TRAIN194 LABEL --source-diversity-check` 通过核对。训练模式为 `--source-diversity-train new_source` 或 `--source-diversity-train seen_source`，与正式计时共用调度锁并沿用温控及内存保护。评测以 `--source-diversity-adapter ARM` 核对最终权重和冻结的 TRAIN194，每题 n=1、n=4 各一次，每臂对账 388 次本地请求。当前两臂均待 GPU 实测。
 
+GB10 已登记一次性运行窗口。v3 首块验收且恢复 27B 后，先顺序完成两臂训练和 TRAIN194 实测，验证恢复后自动接回全量计时。调度分支为 `research/finance-k4-source-window`（`f8a5dad7`），本机模拟通过普通续跑、两臂完成、失败后恢复及热停四条路径。首块保持运行，计时配置、权重、数据集和门控维持冻结。窗口回执位于 `serving/official_k4_bounded_thermal_v3/`。
+
 12 月 3 日，从两库官方 TRAIN 重建来源分组，复核原 3,000 题和两份 1,000 题载体。TRAIN194 选模与 TRAIN128 定门控各有 194、128 个来源组，两者相互独立，且与三份训练载体均无来源交集。换权重沿用 `fixed_update_extension_v1/ADAPTER_SELECTION_PROTOCOL.json` 的预定要求，现用门控的 TRAIN128 定阈值不使用教师评分。完整教师池另有 128 条与现行四槽题面逐字匹配的已计费用量回执，可用来复算接管得失。
 
 GB10 的 `fixed_update_extension_v1/selection_after_train194_v1/` 已用 388 条现役回执通过预检。两臂完成并各对账 388 次服务请求后，后台进程生成 `ADAPTER_SELECTION_RESULT.json`。从 `research/finance-fixed-update-selection`（`40646a5e`）另建隔离工作树，在原温控监督器下用 `run_joint_compact_gb10.sh STUDY STUDY/data/calibration LABEL --calibrate-selected-fixed-update SELECTION SELECTION_SHA TRAIN128_SUMMARY_SHA` 接续。选回现役权重则退出并沿用原门控。选中续训权重时先采集独立 TRAIN128，待 27B 恢复且 128 条原生回执及请求数对账后发布 `train_gate_handoff.json`。从其中取命名空间及门控摘要交给 `research/finance-k4-selected`（`60b4aca9`）的 `--selected-fixed-update` 入口，进行独立复算与正式计时。新入口已通过本机模拟，GB10 实跑等待选模和首块验收。
