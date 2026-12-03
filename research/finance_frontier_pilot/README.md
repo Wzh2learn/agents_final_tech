@@ -158,6 +158,8 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 对新增 1,000 题与旧题回放配成 1,000 对。每对的数据集及步数类型一致，474 对同来源，且旧题无重复。两臂同从 3,000 题适配器暖启动，共用 250 次更新、509 个微批次和 885,448 个填充后 tokens；实际监督为 26,914 对 26,922 tokens。新增与回放分别覆盖 923 和 879 个来源组。该对照隔开新增监督与更新步数，比较的是这两组训练材料的整体效果。GB10 在臂间冷却时生成两份载体并逐字节复验。TRAIN194 的冻结输入与两臂训练计划均通过实际 CPU 校验，训练等待 GPU 空闲。见 `training/scale_4000_v1/fixed_update_extension_v1/manifest.json`，评测分支 `research/finance-fixed-update-serving`（`3944aaf1`）。
 
+复核来源组后，新增 1,000 题的 923 个组均已在原 3,000 题的 1,460 个组中出现。这一轮检验同来源加题。另从旧 TAT-QA 380 题中按题号、报告和表格签名移出与现行 TRAIN194 重叠的 98 道。剩余 282 个独立来源均与原拟合组及四个冻结面板隔离，280 道已被旧模型贪心答对，适合检验训练来源多样性。用两侧一组一题、步数和归一化尺度完全一致的条件，已配成 281 对新来源与旧来源题。既有 240 道同提示教师回执仅给出 15 道本地四候选全错而教师答对的样本，其中 TAT-QA 为 9 道。零调用清点见 GB10 `analysis/source_diversity_matched_train_v1.json` 与 `analysis/train_full_teacher_v1/executed_positive_inventory_v1.json`。配对训练待运行。
+
 12 月 3 日，从两库官方 TRAIN 重建来源分组，复核原 3,000 题和两份 1,000 题载体。TRAIN194 选模与 TRAIN128 定门控各有 194、128 个来源组，两者相互独立，且与三份训练载体均无来源交集。换权重沿用 `fixed_update_extension_v1/ADAPTER_SELECTION_PROTOCOL.json` 的预定要求，现用门控的 TRAIN128 定阈值不使用教师评分。完整教师池另有 128 条与现行四槽题面逐字匹配的已计费用量回执，可用来复算接管得失。
 
 GB10 的 `fixed_update_extension_v1/selection_after_train194_v1/` 已用 388 条现役回执通过预检。两臂完成并各对账 388 次服务请求后，后台进程生成 `ADAPTER_SELECTION_RESULT.json`。从 `research/finance-fixed-update-selection`（`40646a5e`）另建隔离工作树，在原温控监督器下用 `run_joint_compact_gb10.sh STUDY STUDY/data/calibration LABEL --calibrate-selected-fixed-update SELECTION SELECTION_SHA TRAIN128_SUMMARY_SHA` 接续。选回现役权重则退出并沿用原门控。选中续训权重时先采集独立 TRAIN128，待 27B 恢复且 128 条原生回执及请求数对账后发布 `train_gate_handoff.json`。从其中取命名空间及门控摘要交给 `research/finance-k4-selected`（`60b4aca9`）的 `--selected-fixed-update` 入口，进行独立复算与正式计时。新入口已通过本机模拟，GB10 实跑等待选模和首块验收。
