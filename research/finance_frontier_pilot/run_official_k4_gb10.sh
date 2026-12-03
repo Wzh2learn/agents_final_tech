@@ -115,6 +115,16 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 printf '%s\n' "$$" >"$operation/pid"
 
+if [[ $label == official_k4_bounded_thermal_v3 ]]; then
+    "${resume[@]}" next >"$operation/verified_after_pilot.txt"
+    export_rc=0
+    env CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MPLBACKEND=Agg \
+        timeout 90s "$plot_python" -B "$driver/plot_frontiers.py" \
+        --joint-pareto "$benchmark/$pilot" --allow-partial --output "$operation/pilot_live" \
+        >"$operation/pilot_export.log" 2>&1 8>&- || export_rc=$?
+    printf '%s\n' "$export_rc" >"$operation/pilot_export.exit.status"
+fi
+
 # The accepted pilot has released its lease. Each source arm takes the same
 # lease itself, so give the requested pair its window before taking it below.
 if ((source_window)); then
@@ -123,7 +133,7 @@ if ((source_window)); then
     [[ $(<"$request") == "$expected_worker" &&
         $(git -C "$worker" rev-parse HEAD) == "$expected_worker" &&
         -z $(git -C "$worker" status --porcelain --untracked-files=no) ]]
-    next=$("${resume[@]}" next)
+    next=$(<"$operation/verified_after_pilot.txt")
     [[ $next != complete && ! -e $budget/gateway_owner.lock ]]
     mv -T -- "$request" "$operation/source_window.request"
     panel="$study/analysis/semantic_pair_extension_v1/panel"
