@@ -9,7 +9,7 @@ import re
 from benchmark_actions import digest_file, read_panel
 from live_policy_timing import (
     JOINT_N, JOINT_POLICIES, JOINT_RATE, JOINT_STEADY_PLAN, OFFICIAL_COUNTS,
-    THERMAL_PILOT_DUTY, joint_history, joint_wave_cases, validate_official_panel,
+    THERMAL_BOUNDED_DUTY, THERMAL_PILOT_DUTY, joint_history, joint_wave_cases, validate_official_panel,
 )
 from plot_frontiers import joint_workload_sha256
 
@@ -93,9 +93,16 @@ def verify_pilot(prefix, receipt):
             or prefix.plan['gate_sha256'] != digest_file(control / 'train_gate.json')):
         raise ValueError('The pilot must use the frozen control serving and gate')
     bind_block(prefix, 0, 0, BLOCK, receipt)
-    if not any(arm['thermal_cooldown_seconds'] == 300 and arm['thermal_wait_seconds'] >= 300
-               for arm in prefix.rows[0]['arm_batches'].values()):
-        raise ValueError('The accepted pilot did not record a real 300-second cooldown')
+    arms = prefix.rows[0]['arm_batches'].values()
+    if prefix.plan['thermal_guard']['schema'] == THERMAL_BOUNDED_DUTY['schema']:
+        waits = (group for arm in arms for group in arm['thermal_groups'])
+        minima = (300, 900)
+    else:
+        waits = iter(arms)
+        minima = (300,)
+    if not any(wait['thermal_cooldown_seconds'] in minima
+               and wait['thermal_wait_seconds'] >= wait['thermal_cooldown_seconds'] for wait in waits):
+        raise ValueError('The accepted pilot did not record its required cooldown')
 
 
 def verify_advance(prefix, expected, receipt):
@@ -125,6 +132,7 @@ def main():
     for name in ('pilot-receipt', 'thermal-guard', 'reference-profile', 'gate'):
         parser.add_argument(f'--{name}', type=Path, required=True)
     parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--thermal-bounded-admission', action='store_true')
     command = parser.add_subparsers(dest='command', required=True)
     command.add_parser('next')
     check = command.add_parser('check')
@@ -138,7 +146,8 @@ def main():
         benchmark = args.benchmark.resolve(strict=True)
         panel = read_panel(benchmark / 'panel/eval', None)
         endpoint = f'http://127.0.0.1:{args.port}/v1'
-        thermal = {**THERMAL_PILOT_DUTY, 'script_sha256': digest_file(args.thermal_guard)}
+        duty = THERMAL_BOUNDED_DUTY if args.thermal_bounded_admission else THERMAL_PILOT_DUTY
+        thermal = {**duty, 'script_sha256': digest_file(args.thermal_guard)}
         pilot = accepted_prefix(benchmark, args.pilot_namespace, 'tatqa', panel, endpoint, thermal)
         verify_pilot(pilot, args.pilot_receipt)
         targets = {

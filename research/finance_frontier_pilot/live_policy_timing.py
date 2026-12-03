@@ -57,6 +57,8 @@ THERMAL_DUTY = {'schema': 'gb10-pre-arm-thermal-duty-v1', 'max_work_seconds': 27
                 'cooldown_seconds': 900, 'stable_seconds': 180}
 THERMAL_PILOT_DUTY = {**THERMAL_DUTY, 'schema': 'gb10-pre-arm-thermal-pilot-v1',
                       'cooldown_seconds': 300, 'unsafe_cooldown_seconds': 900}
+THERMAL_BOUNDED_DUTY = {**THERMAL_PILOT_DUTY, 'schema': 'gb10-bounded-admission-thermal-v1',
+                        'max_work_seconds': 180, 'admission_batch_rows': 4}
 LEGACY_SERIAL_DRIVERS = {
     '427de38a89e70075940a4e1dc79f6cb27fd03e177d121ae78d1bcd4bc6c200b4',
     '8a9cbec1f2d5e1ee368b783dec372d2cf863414d71a3d9f10f7f636ef636a55a',
@@ -570,6 +572,37 @@ def steady_arm(pool, block, policy, measure, workers, campus_lock):
     return results
 
 
+def bounded_steady_arm(pool, block, policy, measure, workers, campus_lock, thermal_check, group_size):
+    """Drain each group before checking whether the next group can start."""
+    measured, groups = {}, []
+    batch_wall, failed_wait = 0.0, 0.0
+    guard_error = None
+    for start in range(0, len(block), group_size):
+        group = block[start:start + group_size]
+        check_started = monotonic()
+        try:
+            guard_receipt = thermal_check()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            guard_error = type(error).__name__
+            failed_wait = monotonic() - check_started
+            break
+        groups.append({**guard_receipt, 'rows': len(group)})
+        group_started = monotonic()
+        results = steady_arm(pool, group, policy, measure, workers, campus_lock)
+        batch_wall += monotonic() - group_started
+        measured.update((start + index, item) for index, item in results.items())
+        if any(item[0]['status'] != 'complete' for item in results.values()):
+            break
+    boundary = {
+        **({key: value for key, value in groups[0].items() if key != 'rows'} if groups else {}),
+        'thermal_wait_seconds': sum(group['thermal_wait_seconds'] for group in groups) + failed_wait,
+        'thermal_groups': groups,
+    }
+    if guard_error is not None:
+        boundary['thermal_guard_error'] = guard_error
+    return measured, batch_wall, boundary
+
+
 def thermal_arm_guard(script, log, profile):
     """Return a gate that runs while the previous arm is drained and before the next is admitted."""
     last_cooled = None
@@ -662,7 +695,7 @@ def reconcile_local_generation(container, root, block_records):
 
 
 def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=None, thermal_check=None,
-                 transport_root=None):
+                 thermal_batch_rows=None, transport_root=None):
     """Yield complete blocks in frozen order and preserve the entire failed block."""
     campus_lock = Lock()
     block_width = steady_block or workers
@@ -675,25 +708,29 @@ def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=No
             records = [{} for _ in block]
             batches, stop = {}, None
             for policy in order:
-                boundary = {}
-                if thermal_check is not None:
-                    check_started = monotonic()
-                    try:
-                        boundary = thermal_check()
-                    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-                        batches[policy] = {'thermal_wait_seconds': monotonic() - check_started,
-                                           'thermal_guard_error': type(error).__name__}
-                        stop = 'thermal_guard'
-                        break
-                batch_start = monotonic()
-                if steady_block is not None:
-                    measured = steady_arm(pool, block, policy, measure, workers, campus_lock)
+                if thermal_batch_rows is not None:
+                    measured, batch_wall, boundary = bounded_steady_arm(
+                        pool, block, policy, measure, workers, campus_lock, thermal_check, thermal_batch_rows)
                 else:
-                    futures = [pool.submit(measure, row, policy, admitted=monotonic(), campus_lock=campus_lock,
-                                           actor_slot=slot)
-                               for slot, (row, _) in enumerate(block)]
-                    measured = {i: future.result() for i, future in enumerate(futures)}
-                batch_wall = monotonic() - batch_start
+                    boundary = {}
+                    if thermal_check is not None:
+                        check_started = monotonic()
+                        try:
+                            boundary = thermal_check()
+                        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                            batches[policy] = {'thermal_wait_seconds': monotonic() - check_started,
+                                               'thermal_guard_error': type(error).__name__}
+                            stop = 'thermal_guard'
+                            break
+                    batch_start = monotonic()
+                    if steady_block is not None:
+                        measured = steady_arm(pool, block, policy, measure, workers, campus_lock)
+                    else:
+                        futures = [pool.submit(measure, row, policy, admitted=monotonic(), campus_lock=campus_lock,
+                                               actor_slot=slot)
+                                   for slot, (row, _) in enumerate(block)]
+                        measured = {i: future.result() for i, future in enumerate(futures)}
+                    batch_wall = monotonic() - batch_start
                 for index, item in sorted(measured.items()):
                     row = block[index][0]
                     try:
@@ -707,6 +744,9 @@ def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=No
                                    'complete_routes': sum(item['status'] == 'complete' for item in items),
                                    'local_call_cost': summed_cost([item['local_call_cost'] for item in items]),
                                    'campus_call_cost': summed_cost([item['campus_call_cost'] for item in items])}
+                if 'thermal_guard_error' in boundary:
+                    stop = 'thermal_guard'
+                    break
                 if statuses != {'complete'}:
                     stop = 'route_error' if 'incomplete_error' in statuses else 'gateway_budget'
                     break
@@ -772,6 +812,11 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
     if transport_root is not None:
         if steady_block is None or len(cases) > steady_block or local_generation_posts(args.compact_container) != 0:
             raise ValueError('Isolated transport requires one shard on a fresh local engine')
+    thermal_batch_rows = None
+    if getattr(args, 'thermal_bounded_admission', False):
+        if steady_block != 32 or workers != 4 or transport_root is None or thermal_check is None:
+            raise ValueError('Bounded thermal admission requires an isolated four-slot thermal shard')
+        thermal_batch_rows = THERMAL_BOUNDED_DUTY['admission_batch_rows']
 
     def measure(row, policy, *, actor_slot=0, **kwargs):
         selected_actors = actors if actor_slots is None else actor_slots[actor_slot]
@@ -779,7 +824,8 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
                              **kwargs)
 
     produced = (wave_reports(args, cases, gold, measure, workers, joint_offset, steady_block=steady_block,
-                             thermal_check=thermal_check, transport_root=transport_root) if workers > 1
+                             thermal_check=thermal_check, thermal_batch_rows=thermal_batch_rows,
+                             transport_root=transport_root) if workers > 1
                 else serial_reports(args, cases, gold, measure))
     with (root / 'outcomes.jsonl').open('x', encoding='utf-8') as stream:
         for report, stop in produced:
@@ -922,7 +968,7 @@ def joint_block_width(plan):
         thermal = plan['thermal_guard']
         profiles = (THERMAL_DUTY,)
         if workers == 4 and steady == 32 and plan.get('transport_relocation') is not None:
-            profiles += (THERMAL_PILOT_DUTY,)
+            profiles += (THERMAL_PILOT_DUTY, THERMAL_BOUNDED_DUTY)
         if (steady is None or not isinstance(thermal, dict)
                 or not any(thermal == {**profile, 'script_sha256': thermal.get('script_sha256')}
                            for profile in profiles)
@@ -937,6 +983,37 @@ def joint_block_width(plan):
     elif type(workers) is not int or not 1 <= workers <= 4:
         raise ValueError('A non-steady plan supports at most four workers')
     return steady or workers
+
+
+def validate_thermal_batch(batch, thermal, size):
+    def check_receipt(receipt):
+        duration = receipt.get('thermal_wait_seconds')
+        reason = receipt.get('thermal_cooldown_reason')
+        if (type(duration) not in (int, float) or not isfinite(duration) or duration < 0
+                or 'thermal_cooldown_reason' not in receipt
+                or reason not in (None, 'initial', 'interval', 'not_ready')):
+            raise ValueError('A thermal timing arm requires its pre-admission wait receipt')
+        if 'unsafe_cooldown_seconds' in thermal:
+            waits = (thermal['cooldown_seconds'], thermal['unsafe_cooldown_seconds'])
+            expected = (None,) if reason is None else waits
+            if 'thermal_cooldown_seconds' not in receipt or receipt['thermal_cooldown_seconds'] not in expected:
+                raise ValueError('A thermal pilot arm requires its actual cooldown setting')
+
+    check_receipt(batch)
+    if thermal['schema'] != THERMAL_BOUNDED_DUTY['schema']:
+        return
+    group_size = thermal['admission_batch_rows']
+    sizes = [min(group_size, size - start) for start in range(0, size, group_size)]
+    groups = batch.get('thermal_groups')
+    if not isinstance(groups, list) or len(groups) != len(sizes) or 'thermal_guard_error' in batch:
+        raise ValueError('A bounded thermal arm requires one receipt per admitted group')
+    for group, rows in zip(groups, sizes, strict=True):
+        if not isinstance(group, dict) or type(group.get('rows')) is not int or group['rows'] != rows:
+            raise ValueError('A bounded thermal receipt has the wrong group size')
+        check_receipt(group)
+    if (batch['thermal_wait_seconds'] != sum(group['thermal_wait_seconds'] for group in groups)
+            or any(batch[key] != groups[0][key] for key in ('thermal_cooldown_reason', 'thermal_cooldown_seconds'))):
+        raise ValueError('A bounded thermal arm must reconcile its group waits and initial cooldown')
 
 
 def joint_history(shards, plan, plan_hash):
@@ -1020,18 +1097,7 @@ def joint_history(shards, plan, plan_hash):
                     raise ValueError('A completed steady block must measure every planned route in each arm')
                 if slot == 0 and 'thermal_guard' in plan:
                     for batch in row['arm_batches'].values():
-                        duration = batch.get('thermal_wait_seconds')
-                        if (type(duration) not in (int, float) or not isfinite(duration) or duration < 0
-                                or 'thermal_cooldown_reason' not in batch
-                                or batch['thermal_cooldown_reason'] not in (None, 'initial', 'interval', 'not_ready')):
-                            raise ValueError('A thermal timing arm requires its pre-admission wait receipt')
-                        thermal = plan['thermal_guard']
-                        if thermal['schema'] == THERMAL_PILOT_DUTY['schema']:
-                            waits = (thermal['cooldown_seconds'], thermal['unsafe_cooldown_seconds'])
-                            expected = (None,) if batch['thermal_cooldown_reason'] is None else waits
-                            if ('thermal_cooldown_seconds' not in batch
-                                    or batch['thermal_cooldown_seconds'] not in expected):
-                                raise ValueError('A thermal pilot arm requires its actual cooldown setting')
+                        validate_thermal_batch(batch, plan['thermal_guard'], size)
                 buffer.append(row)
                 if len(buffer) == size:
                     if plan.get('transport_relocation') is not None:
@@ -1282,9 +1348,12 @@ def run(args, benchmark, ledger_root):
             if getattr(args, 'retry_bun_startup', False):
                 steady_profile['local_startup_recovery'] = BUN_STARTUP_RECOVERY
             thermal_script = getattr(args, 'thermal_guard_script', None)
+            bounded_thermal = getattr(args, 'thermal_bounded_admission', False)
             if thermal_script is not None:
                 duty = (THERMAL_PILOT_DUTY if getattr(args, 'thermal_cooldown_seconds', 900) == 300
                         else THERMAL_DUTY)
+                if bounded_thermal:
+                    duty = THERMAL_BOUNDED_DUTY
                 steady_profile['thermal_guard'] = {**duty, 'script_sha256': digest_file(thermal_script)}
             if steady is not None:
                 slots = {4: 'Four', 6: 'Six', 8: 'Eight'}[workers]
@@ -1294,6 +1363,11 @@ def run(args, benchmark, ledger_root):
                                         'same-arm block. No overlap between arms. Grading follows timing.',
                             block_order='Balanced policy orders rotate by frozen block index. Only complete blocks '
                                         'advance the prefix; the true final remainder is reported separately.')
+                if bounded_thermal:
+                    plan['measurement'] = ('Fresh wall from each route admission through terminal public execution, '
+                                           'including gateway wait. Four isolated slots run in drained groups '
+                                           'inside each 32-question same-arm block. Thermal waits and grading '
+                                           'are outside timed routes.')
                 if thermal_script is not None:
                     plan['measurement'] += ' Thermal waits occur before arm admission and are recorded separately.'
             if transport is not None:
@@ -1422,6 +1496,8 @@ def main():
                         help='Cool and verify GB10 between measured arms in a fresh rolling timing namespace')
     parser.add_argument('--thermal-cooldown-seconds', type=int, choices=(300, 900), default=900,
                         help='Minimum normal cooldown. Use 300 only for an isolated four-slot 32-question pilot')
+    parser.add_argument('--thermal-bounded-admission', action='store_true',
+                        help='Drain between four-question groups under the isolated 300-second thermal profile')
     parser.add_argument('--compact-container', help='Verified running Docker container ID for optional compact policies')
     parser.add_argument('--upstream', type=Path)
     parser.add_argument('--author-deps', dest='author_dependency_path', type=Path)
@@ -1434,6 +1510,8 @@ def main():
         parser.error('--joint-reference-profile requires four-slot thermal joint timing and a frozen profile file')
     if args.thermal_cooldown_seconds == 300 and (args.joint_reference_profile is None or args.cases != 32):
         parser.error('300-second thermal cooldown requires an isolated four-slot 32-question timing pilot')
+    if args.thermal_bounded_admission and args.thermal_cooldown_seconds != 300:
+        parser.error('--thermal-bounded-admission requires the isolated 300-second thermal profile')
     if args.joint_workers > 1 and not args.joint_gate:
         parser.error('--joint-workers above one requires --joint-gate')
     if args.joint_isolated_actor_slots and (not args.joint_gate or args.joint_workers <= 1):

@@ -668,14 +668,73 @@ def test_short_thermal_plan_is_frozen_to_the_isolated_workload(timing, question,
             'case_order': [{'id': row['id'], 'report': row['report'], 'policy_order': list(order)} for row, order in cases]}
     plan.update(thermal_guard={**timing.THERMAL_DUTY, 'script_sha256': 'a' * 64})
     pilot = {**plan, 'thermal_guard': {**timing.THERMAL_PILOT_DUTY, 'script_sha256': 'a' * 64}}
+    bounded = {**plan, 'thermal_guard': {**timing.THERMAL_BOUNDED_DUTY, 'script_sha256': 'a' * 64}}
     assert timing.joint_block_width(pilot) == 32
+    assert timing.joint_block_width(bounded) == 32
     for changed in ({'joint_workers': 6}, {'transport_relocation': None}):
         with pytest.raises(ValueError, match='frozen rolling thermal protocol'):
             timing.joint_block_width({**pilot, **changed})
+        with pytest.raises(ValueError, match='frozen rolling thermal protocol'):
+            timing.joint_block_width({**bounded, **changed})
     with ExitStack() as resources:
         timing.joint_shard(args, tmp_path, resources, plan, cases)
     with ExitStack() as resources, pytest.raises(ValueError, match='Frozen request differs'):
         timing.joint_shard(args, tmp_path, resources, pilot, cases)
+    with ExitStack() as resources, pytest.raises(ValueError, match='Frozen request differs'):
+        timing.joint_shard(args, tmp_path, resources, bounded, cases)
+
+
+@pytest.mark.parametrize('fail_after_first_group', [False, True])
+def test_bounded_arm_drains_between_thermal_checks(timing, question, monkeypatch, fail_after_first_group):
+    rows = [({**question, 'id': str(index)}, ('one-arm',)) for index in range(6)]
+    finished, slots, guards = [], {}, []
+    clock = 0
+    cost = timing.action_cost([])
+
+    def guard():
+        nonlocal clock
+        guards.append(sorted(finished))
+        clock += 301
+        if len(guards) == 2 and fail_after_first_group:
+            raise RuntimeError('thermal hold')
+        return {'thermal_wait_seconds': 301, 'thermal_cooldown_reason': 'initial' if len(guards) == 1 else 'interval',
+                'thermal_cooldown_seconds': 300}
+
+    def measure(row, policy, *, admitted, campus_lock, actor_slot):
+        index = int(row['id'])
+        assert actor_slot == index % 4
+        assert admitted == (301 if index < 4 else 602)
+        slots[index] = actor_slot
+        finished.append(index)
+        return {'status': 'complete', 'local_call_cost': cost, 'campus_call_cost': cost}, None, None
+
+    monkeypatch.setattr(timing, 'monotonic', lambda: clock)
+    monkeypatch.setattr(timing, 'grade_timed_route', lambda args, row, gold, item: item[0])
+    reports = list(timing.wave_reports(SimpleNamespace(), rows, {}, measure, 4, 0, steady_block=32,
+                                       thermal_check=guard, thermal_batch_rows=4))
+    assert guards == [[], [0, 1, 2, 3]]
+    assert len(reports) == 6
+    batch = reports[0][0]['arm_batches']['one-arm']
+    assert batch['thermal_wait_seconds'] == 602
+    assert batch['wall_seconds'] == 0
+    if fail_after_first_group:
+        assert set(slots) == set(range(4))
+        assert all(not row['complete_pair'] and reason == 'thermal_guard' for row, reason in reports)
+        assert [group['rows'] for group in batch['thermal_groups']] == [4]
+        assert batch['thermal_guard_error'] == 'RuntimeError'
+    else:
+        assert set(slots) == set(range(6))
+        assert all(row['complete_pair'] and reason is None for row, reason in reports)
+        assert [group['rows'] for group in batch['thermal_groups']] == [4, 2]
+        timing.validate_thermal_batch(batch, timing.THERMAL_BOUNDED_DUTY, 6)
+        for changed in (
+            {'thermal_groups': batch['thermal_groups'][:1]},
+            {'thermal_wait_seconds': 301},
+            {'thermal_groups': [batch['thermal_groups'][0], {**batch['thermal_groups'][1], 'rows': True}]},
+            {'thermal_groups': [batch['thermal_groups'][0], {**batch['thermal_groups'][1], 'thermal_cooldown_seconds': 1}]},
+        ):
+            with pytest.raises(ValueError, match='thermal'):
+                timing.validate_thermal_batch({**batch, **changed}, timing.THERMAL_BOUNDED_DUTY, 6)
 
 
 def test_joint_shard_preserves_legacy_plan_and_rejects_wave_mixing(timing, question, monkeypatch, tmp_path):

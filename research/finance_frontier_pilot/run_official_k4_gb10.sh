@@ -29,6 +29,12 @@ selection="$study/training/scale_4000_v1/fixed_update_extension_v1/ADAPTER_SELEC
 budget="$private/.finance_frontier_campus_budget"
 pilot=joint_full_timing_tatqa_uniform_steady_k4_control_thermal_pilot300_v1
 pilot_label=joint_timing_tatqa_k4_control_cool300_pilot_v1
+thermal_args=()
+if [[ ${FINANCE_K4_BOUNDED_ADMISSION:-0} == 1 ]]; then
+    pilot=joint_full_timing_tatqa_k4_bounded_thermal_v1
+    pilot_label=joint_timing_tatqa_k4_bounded_thermal_v1
+    thermal_args=(--thermal-bounded-admission)
+fi
 pilot_receipt="$study/serving/$pilot_label"
 guard="$HOME/wzh/thermal/gb10_thermal_guard.py"
 port=34641
@@ -76,7 +82,7 @@ fi
 
 resume=("$plot_python" -B "$driver/resume_k4_official.py" --benchmark "$benchmark" --finqa "$finqa" --tatqa "$tatqa"
         --pilot-namespace "$pilot" --pilot-receipt "$pilot_receipt" --port "$port" --thermal-guard "$guard"
-        --reference-profile "$calibration/serving_profile.json" --gate "$gate")
+        --reference-profile "$calibration/serving_profile.json" --gate "$gate" "${thermal_args[@]}")
 if [[ $mode == --check ]]; then
     "${resume[@]}" next
     exit
@@ -93,6 +99,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 printf '%s\n' "$$" >"$operation/pid"
 common=(--thermal-guard-script "$guard" --thermal-cooldown-seconds 300 --joint-isolated-actor-slots
+        "${thermal_args[@]}"
         --benchmark "$benchmark" --joint-workers 4 --joint-steady-block 32 --retry-bun-startup
         --upstream "$extensions/cascade-routing" --author-deps "$extensions/cascade-router-deps"
         --tabfm-checkpoint "$HOME/wzh/models/hf/tabfm-1.0.0-pytorch" --token-cap 12000000 --prior-charged-tokens 60404610)
