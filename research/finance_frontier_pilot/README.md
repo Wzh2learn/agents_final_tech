@@ -2,7 +2,7 @@
 
 **当前结论。** 历史全量回执中，四采样紧凑级联在 FinQA 达 867/1,147，在 TAT-QA 达 621/718，比后者最强固定双模型路径少 5 题。旧权重的同教师池复算显示，单答置信度门控可用更少 tokens 追平 FinQA、在 TAT-QA 多答对 2 题，单答与四采样的净差仍待现行权重验证。
 
-**当前运行。** v3 正在采集 TAT-QA 首个 32 题八臂同条件时长对照。首块验收且恢复 27B 后，自动开展来源匹配训练对照，再补采 240 道 TRAIN 本地单答，随后接续两库官方全量。运行入口与温控见[对标提速与温控试跑](#对标提速与温控试跑)。
+**当前运行。** v3 正在采集 TAT-QA 首个 32 题八臂同条件时长对照。首块验收并恢复 27B 后，自动跑来源匹配训练对照和 240 道 TRAIN 本地单答。之后独立复跑同一组 32 题，测量云端工作与冷却重叠的净节省，再接续两库官方全量。运行入口与温控见[对标提速与温控试跑](#对标提速与温控试跑)。
 
 ## 联合紧凑主力实验
 
@@ -350,7 +350,7 @@ v3 全量续采入口在 `research/finance-k4-source-window`。首块验收后�
 
 12 月 4 日 01:53，分组温控 v1 试跑在首个计时请求之前因引擎日志多出一个成功生成请求而退出，现场无温控硬停，验收 0 题，27B 已恢复。v2 在冷却后从系统分配新的本机端口，要求引擎零生成入场并逐块对账。成功后，全量队列从该试跑回执读取同一端口。v2 准备冷却至少 300 秒，连续达标 180 秒，硬停规则沿用。两个命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v2`。试跑回执在既有队列下的 `joint_timing_tatqa_k4_bounded_thermal_v2/`，验收后自动接续 `serving/official_k4_bounded_thermal_v2/`。v1 全部回执保留。
 
-Windows 阶段提醒运行于 `research/finance-k4-source-window` 的 `scripts/research/watch_finance_milestones.ps1`（`053ab5da`）。启动参数为 `-BoundedAdmission -BoundedVersion 3`，监听首块验收、来源配对训练出分或失败、全量对照结束。日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v3.log`。
+Windows 阶段提醒运行于 `research/finance-k4-source-window` 的 `scripts/research/watch_finance_milestones.ps1`（`2afba85c`）。启动参数为 `-BoundedAdmission -BoundedVersion 3`，监听首块验收、来源对照、单答对照、冷却重叠试跑和全量对照的阶段回执。日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v3.log`。
 
 12 月 4 日，v2 首两组 `deepseek-direct` 执行后，机内热点约 49°C、GPU 46°C，入场温度合格，仍完成了 301.62 秒间隔冷却。用两库各三个已验收块回放四题一组的调度，在温度采样均合格的假设下，只豁免纯云端组的间隔等待，FinQA 每块平均可省 30–50 分钟，TAT-QA 可省 35–55 分钟。两档用归档请求耗时和归档逐题耗时估算，线上净节省待实测。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_only_interval_replay_v1.json`。 另用六个已验收块估算将一组纯云端四题放进一个本地 300 秒冷却窗口的重叠量。三个纯云端策略的原生回执均无本地模型调用。用归档的逐题墙时估算，FinQA 和 TAT-QA 每 32 题块平均可重叠约 47 和 49 分钟，59 块合计约 47 小时。这里只计算工作与等待可能重叠的上限。改动在独立批次验证云端调度与温控后再决定，当前 v3 照常。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_during_cooldown_projection_v1.json`。
 
@@ -367,6 +367,8 @@ v3 已保留首个 `deepseek-direct` 臂的 32 条完成回执。首组冷却后
 截至 12 月 4 日 03:10，v3 已结束的 3 次普通冷却均在约 181 秒达到连续就绪，机内为 48.7–48.8°C。相较约 302 秒的实际放行点，固定等待尾段共约 362 秒。此前四槽热停的机内温度超过 80°C 后约 197 秒首次超过 88°C，因此保留分组排空和超温处置。若测试更短等待，优先只比较普通冷却达到连续稳定后的尾段。现有 v3 配置继续运行，离线记录见 GB10 `analysis/joint_pareto_thermal_v4/early_stable_v3_replay.json`。
 
 04:01 的现役回执中已结束 7 次普通冷却，实测共 2,111.6 秒，其中连续达标后至放行的固定尾段共 844.5 秒。各段首次连续达标时机内最高 50.8°C，之后额外降温最多 1.1°C。实际负载期间机内峰值为 83.7°C。复算界定了短冷却可试验的部分，现役批次仍使用冻结准入设置。
+
+约 06:54 的现役回执中，从首条到最新进程监督样本观测 262.0 分钟。已放行的 22 次冷却共 112.4 分钟，约占 43%，其中 15 次在开始时已读到温度就绪。独立试跑 `joint_full_timing_tatqa_k4_cloud_overlap_trial_v1` 仅在符合条件的本地普通冷却窗口内执行纯云端四题组，按原阈值控制放行。以原 v3 同一批 32 题为参照，核对整块墙时、实际重叠时间、温控和用量后再决定是否切换。试跑与对照的原始回执分别保留。
 
 12 月 4 日 02:51，v3 首个本地 `joint-compact` 臂已执行完 32 题，随后开始纯云端 `ds-first`。监督器持续读到温度合格。该进展仅覆盖已排空的前两个臂，配对结果统一在整块结束后验收。
 
