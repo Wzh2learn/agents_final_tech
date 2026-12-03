@@ -58,6 +58,8 @@
 
 排除与项目探针、已登记表文及 ODA 公开后训练数据检出的重叠后，紧凑级联与各库事先记录的最强固定双模型路径分别为 FinQA 337 对 313/436、TAT-QA 118 对 118/145。报告簇配对 95% 区间分别为 [+1.64, +9.11] 与 [−6.16, +5.63] pp。共同计费组分别节省 11.9% 与 63.8% tokens。仅排除 ODA 公开后训练匹配时，TAT-QA 为 499 对 501/581。此项以原始全量答复作来源敏感性复算，墙时另由同条件计时取得。见 GB10 `analysis/confidence_official_replay_v1/overlap_sensitivity_v1.{py,json}`。
 
+固定同一个本地结果及接管名单，使用同批全量直跑归档中的 DeepSeek 或 Qwen 替换教师答复。FinQA 分别为 853／854，TAT-QA 为 619／617，Qwen 的共同计费用量分别多 17.7%／20.4%。在同一份 97 题接管名单中，事后逐题从两位历史教师的最终结果中选正确者，TAT-QA 上界为 624/718，低于固定双强模型的 626，也不改变本地候选能力。继续沿用统一 DeepSeek 接管。见 GB10 `analysis/confidence_official_replay_v1/fixed_route_teacher_choice_v1.{py,json}`。
+
 用当前普通续训适配器的同一批四候选，比较置信度重排、严格多数后取首个可执行、严格多数后用置信度补位。来源隔离的 TRAIN128、Hard112、TRAIN194 三个面板，本地严格正确数依次为 99／96／98、97／94／96、136／135／136。相对置信度重排，锁定严格多数改变 13 道选答，均为 3/4 多数，救回 0 道、错改 2 道。固定原门控与同一批教师回执，前两个面板的三种策略分别均得 103 和 98。教师调用 25／11 次、用量 52,151／22,850 tokens 相同。保留现行选答。见 GB10 `analysis/train_vote_priority_v1/{protocol.json,RESULT.json}`。
 
 固定同一门控，在这 240 道 TRAIN 题上对比答案段 token 均值及去单个最低值后取均值。独立 112 题分别为 96、92，对照 max-min 为 96。未接管的 204 题中，175 题有正确候选，max-min 全部选中；两个均值规则净变化为 0、−2。沿用 max-min，后续配对训练检验正确候选覆盖。见 `analysis/compact_answer_confidence_train_v1/RESULT.json`。
