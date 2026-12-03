@@ -352,7 +352,7 @@ v3 全量续采入口在 `research/finance-k4-source-window`。首块验收后�
 
 Windows 阶段提醒运行于 `research/finance-k4-source-window` 的 `scripts/research/watch_finance_milestones.ps1`（`053ab5da`）。启动参数为 `-BoundedAdmission -BoundedVersion 3`，监听首块验收、来源配对训练出分或失败、全量对照结束。日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v3.log`。
 
-12 月 4 日，v2 首两组 `deepseek-direct` 执行后，机内热点约 49°C、GPU 46°C，入场温度合格，仍完成了 301.62 秒间隔冷却。用两库各三个已验收块回放四题一组的调度，在温度采样均合格的假设下，只豁免纯云端组的间隔等待，FinQA 每块平均可省 30–50 分钟，TAT-QA 可省 35–55 分钟。两档用归档请求耗时和归档逐题耗时估算，线上净节省待实测。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_only_interval_replay_v1.json`。
+12 月 4 日，v2 首两组 `deepseek-direct` 执行后，机内热点约 49°C、GPU 46°C，入场温度合格，仍完成了 301.62 秒间隔冷却。用两库各三个已验收块回放四题一组的调度，在温度采样均合格的假设下，只豁免纯云端组的间隔等待，FinQA 每块平均可省 30–50 分钟，TAT-QA 可省 35–55 分钟。两档用归档请求耗时和归档逐题耗时估算，线上净节省待实测。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_only_interval_replay_v1.json`。 另用六个已验收块估算将一组纯云端四题放进一个本地 300 秒冷却窗口的重叠量。三个纯云端策略的原生回执均无本地模型调用。用归档的逐题墙时估算，FinQA 和 TAT-QA 每 32 题块平均可重叠约 47 和 49 分钟，59 块合计约 47 小时。这里只计算工作与等待可能重叠的上限。改动在独立批次验证云端调度与温控后再决定，当前 v3 照常。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_during_cooldown_projection_v1.json`。
 
 云端等待优化在 `research/finance-k4-cloud-aware`（`c45799ac`），本机 61 项测试通过。仅 DeepSeek 直跑和两个固定云端级联可以在温度达标时豁免间隔等待。本地组、首次冷却和硬停阈值沿用。v3 使用独立的实测命名空间。队列 `handoff_v2_to_v3.log` 记录切换，控制程序在云端请求排空且没有已验收题的冷却窗口保存原回执，待 v2 退出并核对账本后再启动 v3。阶段提醒参数为 `-BoundedAdmission -BoundedVersion 3`。
 
