@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Run the frozen four-slot official comparison after its real thermal pilot.
+set -euo pipefail
+umask 077
+
+if [[ $# -lt 5 || $# -gt 6 || ( $1 != --check && $1 != --run ) ]]; then
+    echo 'Usage: run_official_k4_gb10.sh --check|--run STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE [CALIBRATION_HANDOFF]' >&2
+    exit 2
+fi
+mode=$1
+study=$(cd "$2" && pwd -P)
+label=$3
+finqa=$4
+tatqa=$5
+handoff=${6:-}
+[[ $study == "$HOME/wzh/research_evidence/"* && $label =~ ^[a-z][a-z0-9_]+$ ]]
+
+driver=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+repo=$(cd "$driver/../.." && pwd -P)
+main="$HOME/wzh/projects/agents_final_tech"
+python="$main/venv/bin/python"
+plot_python=${FINANCE_PLOT_PYTHON:-$HOME/miniconda3/envs/nlp/bin/python}
+private="$HOME/wzh/research_evidence"
+benchmark="$private/finance_frontier_benchmark_20261120_v2"
+extensions="$HOME/wzh/external_research_sources/finance_frontier"
+queue="$study/serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control"
+selection="$study/training/scale_4000_v1/fixed_update_extension_v1/ADAPTER_SELECTION_RESULT.json"
+budget="$private/.finance_frontier_campus_budget"
+pilot=joint_full_timing_tatqa_uniform_steady_k4_control_thermal_pilot300_v1
+pilot_label=joint_timing_tatqa_k4_control_cool300_pilot_v1
+pilot_receipt="$study/serving/$pilot_label"
+guard="$HOME/wzh/thermal/gb10_thermal_guard.py"
+port=34641
+export GB10_THERMAL_GUARD_SCRIPT="$guard" FINANCE_TIMING_LOOPBACK_PORT="$port"
+export PYTHONPATH="$extensions/budgetverify-tabfm-deps-v1:$driver:$repo:$repo/src"
+
+[[ $(cat "$queue/$pilot_label/exit.status") == 0 && -s $selection ]]
+choices=$("$python" -B - "$selection" "$handoff" <<'PY'
+import json
+from pathlib import Path
+import sys
+from benchmark_actions import digest_file
+
+report = Path(sys.argv[1]).resolve(strict=True)
+selection = json.loads(report.read_text(encoding='utf-8'))['adapter_selection']
+arm = selection['selected_arm']
+if arm == 'control' and not sys.argv[2]:
+    print(arm)
+elif arm in ('new', 'replay') and sys.argv[2]:
+    handoff = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
+    if (handoff['selected_arm'], handoff['selection'], handoff['selection_sha256']) != (arm, str(report), digest_file(report)):
+        raise SystemExit('Calibration handoff differs from the completed TRAIN194 selection')
+    calibration = Path(handoff['calibration_run']).resolve(strict=True)
+    gate = calibration / 'train_gate.json'
+    if gate != Path(handoff['gate']) or digest_file(gate) != handoff['gate_sha256']:
+        raise SystemExit('The frozen calibration gate differs from its handoff')
+    print(arm, report, handoff['selection_sha256'], calibration, gate, handoff['gate_sha256'], sep='\n')
+else:
+    raise SystemExit('The selected adapter requires its matching calibration handoff')
+PY
+)
+mapfile -t chosen <<<"$choices"
+if [[ ${chosen[0]} == control ]]; then
+    adapter=(--joint-preference-adapter control)
+    calibration="$study/serving/joint_preference_control_calibration_v1"
+    gate="$calibration/train_gate.json"
+    contract=(--joint-gate "$gate")
+else
+    [[ ${#chosen[@]} == 6 && $tatqa != "$pilot" ]]
+    adapter=(--selected-fixed-update "${chosen[@]:1}")
+    calibration=${chosen[3]}
+    gate=${chosen[4]}
+    contract=()
+fi
+
+resume=("$plot_python" -B "$driver/resume_k4_official.py" --benchmark "$benchmark" --finqa "$finqa" --tatqa "$tatqa"
+        --pilot-namespace "$pilot" --pilot-receipt "$pilot_receipt" --port "$port" --thermal-guard "$guard"
+        --reference-profile "$calibration/serving_profile.json" --gate "$gate")
+if [[ $mode == --check ]]; then
+    "${resume[@]}" next
+    exit
+fi
+
+# Share the live study lease and original retained gateway accounting.
+exec 8<>"$queue/supervisor.lock"
+flock -n 8
+systemctl --user is-active --quiet gb10-thermal-monitor.service
+operation="$study/serving/$label"
+mkdir -- "$operation"
+trap 'rc=$?; printf "%s\n" "$rc" >"$operation/exit.status"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+printf '%s\n' "$$" >"$operation/pid"
+common=(--thermal-guard-script "$guard" --thermal-cooldown-seconds 300 --joint-isolated-actor-slots
+        --benchmark "$benchmark" --joint-workers 4 --joint-steady-block 32 --retry-bun-startup
+        --upstream "$extensions/cascade-routing" --author-deps "$extensions/cascade-router-deps"
+        --tabfm-checkpoint "$HOME/wzh/models/hf/tabfm-1.0.0-pytorch" --token-cap 12000000 --prior-charged-tokens 60404610)
+while true; do
+    next=$("${resume[@]}" next)
+    [[ $next != complete ]] || break
+    read -r dataset offset count <<<"$next"
+    namespace=$finqa
+    [[ $dataset != tatqa ]] || namespace=$tatqa
+    paired=()
+    [[ $count != 64 ]] || paired=(--two-isolated-blocks)
+    run_label="${label}_${dataset}_${offset}"
+    receipt="$study/serving/$run_label"
+    [[ ! -e $budget/gateway_owner.lock && ! -e $receipt ]]
+    printf '%s %s %s+%s\n' "$(date -Iseconds)" "$dataset" "$offset" "$count" >"$operation/status"
+    "$python" -B "$guard" cooldown --seconds 900 --stable-seconds 180 --nvidia-smi-telemetry \
+        --log "$operation/$run_label.pre_setup.jsonl" 8>&-
+    [[ ! -e $budget/gateway_owner.lock ]]
+    if [[ -z ${BUPT_API_KEY:-} ]]; then
+        set +x
+        set -a
+        . "$HOME/.config/jinrong/bupt-api.env" >/dev/null 2>&1
+        set +a
+    fi
+    "$python" -B "$guard" supervise --nvidia-smi-telemetry --log "$operation/$run_label.supervise.jsonl" \
+        --hold-file "$operation/$run_label.hold.json" -- \
+        bash "$driver/run_joint_compact_gb10.sh" "$study" "$study/data/official" "$run_label" \
+        "${adapter[@]}" --joint-timing "${paired[@]}" "${contract[@]}" "${common[@]}" \
+        --dataset "$dataset" --namespace "$namespace" --offset "$offset" --cases 32 --max-posts 256 8>&-
+    "${resume[@]}" check --dataset "$dataset" --expected-offset "$((offset + count))" --receipt "$receipt"
+    timeout 120s nice -n 19 ionice -c 3 "$python" -B "$main/research/finance_frontier_pilot/compact_timing_caches.py" \
+        --namespace "$benchmark/$namespace" --from-offset "$offset" --apply 8>&-
+done
+
+"$plot_python" -B "$driver/plot_frontiers.py" --joint-pareto "$benchmark/$finqa" "$benchmark/$tatqa" \
+    --output "$operation/official_live"
+for suffix in _pareto.tsv _pareto_paired.tsv _pareto.pdf _pareto.png; do
+    test -s "$operation/official_live$suffix"
+done
+printf '%s complete\n' "$(date -Iseconds)" >"$operation/status"
