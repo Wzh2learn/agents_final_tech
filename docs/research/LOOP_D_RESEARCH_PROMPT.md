@@ -5,7 +5,7 @@
 ## 最小接续
 
 1. 读[STATE](../../memory/STATE.md)，从[THREADS](../../memory/THREADS.md)只核对本任务未决。
-2. 金融全量对标先读[当前执行与提速](../../research/finance_frontier_pilot/README.md#对标提速与温控试跑)。接续旧论文研究读[第二阶段短计划](../../research/agent_frontier_portfolio_20261029/STAGE2_AGENT_RESEARCH_PLAN_20261102.md)；提炼机制读[知识索引](../../research/agent_frontier_portfolio_20261029/results/CONTINUATION_PROGRAM.md#mechanism-knowledge)，再按问题读一个来源。方向取舍读长期组合、方法对标读近邻；不预加载历史报告或raw。
+2. 金融全量对标先读[现役队列、提速与温控](../../research/finance_frontier_pilot/README.md#对标提速与温控试跑)，核对运行中的队列与已验收前缀后接续。接续旧论文研究读[第二阶段短计划](../../research/agent_frontier_portfolio_20261029/STAGE2_AGENT_RESEARCH_PLAN_20261102.md)；提炼机制读[知识索引](../../research/agent_frontier_portfolio_20261029/results/CONTINUATION_PROGRAM.md#mechanism-knowledge)，再按问题读一个来源。方向取舍读长期组合、方法对标读近邻；不预加载历史报告或raw。
 3. 核对实际 git status/HEAD、工作树和相关原始回执；摘要提供定位，结论回到具体证据。只有运行环境或接口任务才追加[CORE](../../memory/CORE.md)与[架构](../17_Graph_Engineering_多层Loop设计.md)。
 
 ## 目标与执行边界
