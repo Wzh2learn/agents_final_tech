@@ -19,6 +19,96 @@ preference_arm=
 fixed_arm=
 fixed_manifest=
 fixed_calibration_summary=
+selected_report=
+
+selected_calibration() {
+    PYTHONPATH="$driver:$repo:$repo/src" "$python" -B - "$study" "$panel" "$selected_report" "$selected_report_sha" \
+        "$selected_summary_sha" "$@" <<'PY_SELECTED_CALIBRATION'
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from benchmark_actions import digest_file, freeze, read_panel
+from compact_frontier import calibration_report
+from compare_fixed_update import SELECTION_SHA256, bound_measurements, comparable_engine, read, require, select_arm
+
+study, panel, report_path = map(Path, sys.argv[1:4])
+report_sha, summary_sha, *publish = sys.argv[4:]
+report_path = report_path.resolve(strict=True)
+require(report_path.is_relative_to(study) and digest_file(report_path) == report_sha,
+        'Expected the frozen selection report from this study')
+comparison = read(report_path)
+selection = comparison.pop('adapter_selection')
+comparison_sha = sha256(json.dumps(comparison, sort_keys=True).encode()).hexdigest()
+fit = study / 'training/scale_4000_v1/fixed_update_extension_v1'
+manifest = fit / 'manifest.json'
+protocol_path = fit / 'ADAPTER_SELECTION_PROTOCOL.json'
+protocol = read(protocol_path)
+arm, eligible, tied = select_arm(selection['counts'])
+manifest_sha = digest_file(manifest)
+require(digest_file(protocol_path) == selection['selection_protocol_sha256'] == SELECTION_SHA256
+        and selection['schema'] == 'joint-compact-fixed-update-selection-v1'
+        and selection['matched_comparison_sha256'] == comparison_sha
+        and selection['selected_arm'] == arm and selection['eligible_arms'] == eligible and selection['exact_rank_tie'] == tied
+        and selection['manifest_sha256'] == comparison['manifest_sha256']
+        == protocol['matched_training_manifest_sha256'] == manifest_sha
+        and selection['evaluation_protocol_sha256'] == comparison['protocol_sha256'] == protocol['evaluation_protocol_sha256'],
+        'Selection does not match the frozen TRAIN194 protocol and manifest')
+if arm != 'control':
+    binding = selection['receipt_bindings'][arm]
+    training = fit / arm / 'run'
+    require(binding == comparison['receipt_bindings'][arm] and binding['native_posts'] == 388
+            and digest_file(training / 'PLAN.json') == binding['training_plan_sha256']
+            and digest_file(training / 'RESULT.json') == binding['training_result_sha256'],
+            'Selected weights differ from the frozen TRAIN194 comparison')
+if not publish:
+    print(arm, manifest_sha)
+    raise SystemExit(0)
+
+out, = map(Path, publish)
+require(arm in eligible, 'Incumbent control does not need a new calibration')
+summary = study / 'data/summary.json'
+public, gold, identity = read_panel(panel, None)
+require(panel == study / 'data/calibration' and len(public) == 128 and digest_file(summary) == summary_sha,
+        'Expected the original 128 calibration questions and frozen provenance')
+local = out / 'measurements'
+settings = {**read(manifest)['train194']['settings'], 'n': [4], 'base': 'http://127.0.0.1:18157/v1'}
+_, measured, _ = bound_measurements(arm, local, manifest, settings, identity, public, gold, selection=True)
+require(comparable_engine(measured) == comparable_engine(binding),
+        'Calibration and selected TRAIN194 engines differ beyond their local port')
+gate = out / 'train_gate.json'
+freeze(gate, calibration_report(SimpleNamespace(train_summary=summary, local=local, teacher=None, rates=[.2]),
+                                public, identity))
+handoff = {'selected_arm': arm, 'selection': str(report_path), 'selection_sha256': report_sha,
+           'calibration_run': str(out), 'gate': str(gate), 'gate_sha256': digest_file(gate)}
+freeze(out / 'train_gate_handoff.json', handoff)
+print(f'TRAIN128 handoff ready at {out / "train_gate_handoff.json"}')
+PY_SELECTED_CALIBRATION
+}
+
+if [[ ${1:-} == --calibrate-selected-fixed-update ]]; then
+    if [[ $# != 4 || ! ${3:-} =~ ^[0-9a-f]{64}$ || ! ${4:-} =~ ^[0-9a-f]{64}$ ]]; then
+        echo '--calibrate-selected-fixed-update requires SELECTION SELECTION_SHA256 TRAIN128_SUMMARY_SHA256.' >&2
+        exit 2
+    fi
+    selected_report=$2
+    selected_report_sha=$3
+    selected_summary_sha=$4
+    selection=$(selected_calibration)
+    read -r arm manifest_sha <<<"$selection"
+    if [[ $arm == control ]]; then
+        echo 'TRAIN194 retained control. Use its recorded calibration and gate.'
+        exit 0
+    fi
+    if [[ -z ${GB10_THERMAL_HOLD_FILE:-} || ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} ||
+            -e $GB10_THERMAL_HOLD_FILE || -L $GB10_THERMAL_HOLD_FILE ]]; then
+        echo 'Selected calibration requires an enclosing, unblocked thermal supervisor.' >&2
+        exit 2
+    fi
+    set -- --fixed-update-calibration "$arm" "$manifest_sha" "$selected_summary_sha"
+fi
 case ${1:-} in
     --hard-adapter)
         shift
@@ -385,6 +475,9 @@ PY
                 [[ $ready == *qwen38-27b-fp8* ]] &&
                 lslocks -rn -o PID,PATH | awk -v lock="$lock" '$2==lock{held=1} END{exit !held}'; then
             printf 'ready\n' >"$out/restore.status"
+            if [[ -n $selected_report && $rc == 0 ]]; then
+                selected_calibration "$out" || rc=$?
+            fi
             exit "$rc"
         fi
         sleep 5
