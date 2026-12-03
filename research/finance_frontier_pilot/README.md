@@ -86,6 +86,8 @@ TAT-QA 逐题对固定双模型为 34 胜、39 负。接管的 97 题为 60 对 
 
 复核原始教师回执，TAT-QA 的 11 次未执行均为正常传输。回退后仍错的 7 道包括 3 道生成到 4,096 tokens 后无可见答案、3 道无法定位表格行和 1 道结构无效。单独修复长度终止或 DSL 错误的离线上限分别为 624 和 625。同配置复跑只覆盖其中一道表格行定位失败，仍未修复。
 
+在这 11 道 TAT-QA 题上，历史的不同提示 DeepSeek 直跑回执替代本地答案时救回 0 道、错改 1 道，Qwen 直跑救回与错改均为 0。FinQA 的 23 道对应题分别为 R4/H1 与 R3/H0。同用户提示的在线前缀中，接管失败后回退的题仅有 FinQA 2 道，复用独立直跑也未改变分数。现有回执未显示 TAT-QA 需要单设教师未执行重试，部署继续使用原回退。见 GB10 `analysis/fresh_vs_archives_v1/teacher_noexec_recovery_ceiling_v1.json`。
+
 教师交接对照在真实执行分歧且所有可执行分支共享无歧义、无显式冲突的表格定位时，对比原提示与追加至多两条定位信息。校准 13 题、独立复核 5 题均为 TRAIN。固定本地先答为 10/18，原提示达到 13/18（R5/H2，37,665 tokens），追加定位为 12/18（R4/H2，38,902 tokens）。独立 5 题各得 4 题。36 次调用全部完成，沿用原教师提示。见 `analysis/teacher_binding_pair_v1/live/collection.json`。
 
 在上述相同提示的 18 条教师回执上，若四个候选均可执行，且当前本地选答获三票，仅在教师恰好复现唯一异议票时保留本地答。规则只触发一次，放弃一道正确恢复，13→12/18（R0/H1），沿用原采纳方式。两库另有 288 条来源隔离的历史 TRAIN 教师回执，均使用旧提示。按现行统一编译重放，FinQA 96／48 题的正确数由 59／24 变为 28／12，TAT-QA 仍为 80／42。现行 TRAIN128 与独立 TRAIN112 的 20% 名义预算共选 36 题。其中 18 题已有同提示教师回执，补齐还需 18 次调用。见 `analysis/teacher_binding_pair_v1/live/outcomes.jsonl` 及外部基准目录 `campus_{fit,calibration}_deepseek-v4-flash_v1/`。
@@ -308,7 +310,7 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 已登录的 Windows 用户可用 Windows PowerShell 5.1 启动[阶段提醒](../../scripts/research/watch_finance_milestones.ps1)，传入 `-BoundedAdmission -BoundedVersion 2` 监听 v2 队列。它用一次 SSH 连接监听结束回执，本机提醒与日志独立于 GB10 的运行和温控。v2 日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v2.log`。
 
-12 月 4 日，v2 首两组 `deepseek-direct` 执行后，机内热点约 49°C、GPU 46°C，入场温度合格，仍触发固定间隔冷却。用两库各三个已验收块回放四题一组的调度，在温度采样均合格的假设下，只豁免纯云端组的间隔等待，FinQA 每块平均可省 30–50 分钟，TAT-QA 可省 35–55 分钟。两档用归档请求耗时和归档逐题耗时估算，线上净节省待实测。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_only_interval_replay_v1.json`。
+12 月 4 日，v2 首两组 `deepseek-direct` 执行后，机内热点约 49°C、GPU 46°C，入场温度合格，仍完成了 301.62 秒间隔冷却。用两库各三个已验收块回放四题一组的调度，在温度采样均合格的假设下，只豁免纯云端组的间隔等待，FinQA 每块平均可省 30–50 分钟，TAT-QA 可省 35–55 分钟。两档用归档请求耗时和归档逐题耗时估算，线上净节省待实测。见 GB10 `analysis/joint_pareto_thermal_v4/cloud_only_interval_replay_v1.json`。
 
 云端等待优化在 `research/finance-k4-cloud-aware`（`c45799ac`），本机 61 项测试通过。仅 DeepSeek 直跑和两个固定云端级联可以在温度达标时豁免间隔等待。本地组、首次冷却和硬停阈值沿用。v3 使用独立的实测命名空间。队列 `handoff_v2_to_v3.log` 记录切换，控制程序在云端请求排空且没有已验收题的冷却窗口保存原回执，待 v2 退出并核对账本后再启动 v3。阶段提醒参数为 `-BoundedAdmission -BoundedVersion 3`。
 
