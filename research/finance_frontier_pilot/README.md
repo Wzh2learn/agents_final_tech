@@ -162,7 +162,7 @@ TAT-QA 未接管的 60 道错题中，57 道没有正确的四采样候选。固
 
 281 对 TAT-QA 题和两臂完全相同的 187 道 FinQA 回放题已在 GB10 分词。两臂各 468 题、117 次更新、240 个微批次，实际填充统一为每臂 502,504 tokens。两臂有效回答监督分别为 13,566 与 13,584 tokens。复用原训练编码和微批次实现，CPU 已逐批核对因果预测位置和共同填充宽度。暖启动指向当前普通续训适配器，载体见 `training/source_diversity_matched_v1/manifest.json`。本次仅准备载体，全量对标占用 GPU，旧 1,000 题启动器仍绑定旧清单。
 
-独立入口已部署在 `research/finance-source-diversity-worker`（`ba1913ca`）。`run_joint_compact_gb10.sh STUDY TRAIN194 LABEL --source-diversity-check` 已在 GB10 完成 CPU 检查。训练模式为 `--source-diversity-train new_source` 或 `--source-diversity-train seen_source`，与正式计时共用调度锁，拿到后才检查和轮换空闲的 27B。训练沿用已核验的温控与内存保护，结束后恢复 27B。正式计时当前持有调度锁，两臂均待训练。
+独立入口已部署在 `research/finance-source-diversity-worker`（`77dd3d04`）。`run_joint_compact_gb10.sh STUDY TRAIN194 LABEL --source-diversity-check` 已在 GB10 完成 CPU 检查。训练模式为 `--source-diversity-train new_source` 或 `--source-diversity-train seen_source`，与正式计时共用调度锁，拿到后才检查和轮换空闲的 27B。训练沿用已核验的温控与内存保护，结束后恢复 27B。评测模式 `--source-diversity-adapter ARM` 核对最终权重和冻结的 TRAIN194，固定每题 n=1、n=4 各一次，并在封存结果前对账每臂 388 次本地请求。入口已通过 CPU 和锁检查，两臂均待 GPU 实测。
 
 12 月 3 日，从两库官方 TRAIN 重建来源分组，复核原 3,000 题和两份 1,000 题载体。TRAIN194 选模与 TRAIN128 定门控各有 194、128 个来源组，两者相互独立，且与三份训练载体均无来源交集。换权重沿用 `fixed_update_extension_v1/ADAPTER_SELECTION_PROTOCOL.json` 的预定要求，现用门控的 TRAIN128 定阈值不使用教师评分。完整教师池另有 128 条与现行四槽题面逐字匹配的已计费用量回执，可用来复算接管得失。
 
@@ -323,6 +323,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 12 月 4 日 02:27，v2 在云端请求排空后以状态 143 退出，紧凑引擎停止，27B 恢复就绪。v2 保留 32 个已结算的校内请求，共 40,534 tokens，八臂配对题验收数为 0。交接前后核对账本的 7,520 条记录字节相同。v3 通过 GB10 预检，开始 `joint_full_timing_tatqa_k4_bounded_thermal_v3` 首块准备冷却。v3 的阶段回执和提醒为当前入口。
 
 v3 已保留首个 `deepseek-direct` 臂的 32 条完成回执。首组冷却后 194.22 秒，最后一个云端组以 READY 状态放行，省去一次原配置要求的 300 秒间隔等待。紧接着的 `joint-compact` 臂仍通过原冷却门。两项检查来自该分片的 `thermal_guard.jsonl`、`run.json` 和逐次回执，八臂整块仍待验收。
+
+12 月 4 日 02:51，v3 首个本地 `joint-compact` 臂已执行完 32 题，随后开始纯云端 `ds-first`。监督器持续读到温度合格。该进展仅覆盖已排空的前两个臂，配对结果统一在整块结束后验收。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
