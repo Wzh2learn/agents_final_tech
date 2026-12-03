@@ -274,6 +274,8 @@ TAT-QA 第二块验收后，两库均有 64 道八臂配对题。TAT-QA 紧凑�
 
 在这两库各 96 道的已验收前缀上，保留现有接管与采纳，只在原未接管题中用参考答案选取已有 DeepSeek 直跑成功的替代答案。两库各有 4 道可补回，均为原四票一致题。TAT-QA 的事后上界为 86/96，追平固定 Qwen→DeepSeek；全采纳 85 道未接管一致题的可执行直跑答案则为 R4/H2。该复算用于区分漏接管和候选覆盖，未修改门控。见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both96_unrouted_recovery_ceiling_v1.json`。
 
+从同一六槽前缀的 Qwen→DeepSeek 回执提取 Qwen 首答，逐题复放固定编译器。FinQA 上，紧凑级联与 Qwen 首答为 73 对 60/96、176,577 对 311,882 tokens；TAT-QA 为 82 对 83/96、104,084 对 246,990 tokens。未接管题沿用实际观察到的 Qwen 路径墙时，需接管的 11 道和 7 道题使用首答调用耗时作下界，从级联墙时减去已知第二次调用耗时作上界。这样得到同批首段 Qwen 的平均时间区间 118.82–139.67、193.22–211.12 秒／题，紧凑级联实测分别为 17.15、9.17。墙时界限限定在当次并发和路径记录，单模型独立请求的计时仍单列。见 GB10 `analysis/joint_pareto_thermal_v4/qwen_direct_prefix_bounds_v1.{py,json}`。
+
 用两库各 96 道已验收题复放一致性门控与 Risk。等接管数时，FinQA 正确数为 73／74（各接管 20 次），TAT-QA 为 82／83（各接管 8 次）。采用共同 token 上限后，TAT-QA 均为 83/96，一致性门控用 102,343 tokens、Risk 用 103,376 tokens。FinQA 结果仍为 73／74。Risk 复算共用实测教师回执，新增推理为零。逐题复算显示，两库各有 4 道相对 DeepSeek 直跑的负例，均为四个本地候选全错且未接管。TRAIN 温度对照结束后，正式队列 `attempts/00005` 从 96／96 沿原配置接续。见 GB10 `accepted_both96_risk.json`、`accepted_both96_error_path.json` 与 `attempts/00004/sampling_handoff.json`。
 
 在同一 96／96 前缀上，改用每题的直跑教师回执作为两条门控的共同池。共同 token 上限下，一致性／Risk 在 FinQA 为 72／73、TAT-QA 为 83／83，与使用实际接管回执优先时的比较方向一致。FinQA 的 20 道原接管题有一条接管回复答对而同提示直跑答错，TAT-QA 的 8 道无正确性翻转。零新增推理，见 GB10 `analysis/joint_pareto_thermal_v4/accepted_both96_risk_direct_pool.json`。两种回放均用真实用量核算。八个在线策略的端到端墙时另见正式计时表。
