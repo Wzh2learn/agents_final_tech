@@ -282,6 +282,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 两库全量按同一权重、端口、门控和温控指纹采集。双块入口只接受两个完整相邻块。从零开始时，FinQA 先做 17 对，再在偏移 1088 和 1120 分别单跑 32、27 题；TAT-QA 做 11 对，在 704 单跑 14 题。尾块仍传 `--cases 32`，由官方分母截短。已有试跑仅在指纹一致时续采。全量导出用同一工作树的 `plot_frontiers.py --joint-pareto FINQA_NAMESPACE TATQA_NAMESPACE --output OUTPUT`，由驱动核对两库完整分母。
 
+全量续采入口在 `research/finance-k4-selected`（`bdb3499d`）。从隔离工作树用 `run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE [CALIBRATION_HANDOFF]` 查看下一块，首块实测验收且 TRAIN194 选模后用 `--run` 开始。入口按选定权重与门控核对现有题序，逐次检查新容器的回执、完整分片和 27B 恢复，再清理关闭分片的重复缓存并续采。两库收齐后沿同一入口导出三轴对比。单块、双块、尾块和中途失败已本机模拟，GB10 已验证试跑未完成时会提前拒绝，真实续采待交接。
+
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
 六槽 FinQA 首个同题 32 题已完成一次八臂配对，全部用量已知。整块采集由旧四槽试跑的 9,757.09 秒缩短至 7,396.69 秒（24.2%）。两次是独立计时，六槽采用统一编译口径。六槽同批紧凑级联与 DeepSeek 直跑均为 24/32，分别使用 49,810／57,743 tokens，平均每题墙时 13.31／40.42 秒。紧凑级联在该批准确率、用量和墙时同时优于另六臂。原六槽协议用于两库早期采集。见 `finance_frontier_benchmark_20261120_v2/joint_full_timing_finqa_uniform_steady_k6_v1/shards/00000/collection.json`。
