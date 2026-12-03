@@ -13,7 +13,13 @@ from types import ModuleType
 OLD_REVISION = 'b1494cfda747118f6de216be419a582564c2aaa5'
 WORKER_REVISION = '679dbdd49255c2069609a38c2accc85a18457a83'
 DRIVER = Path('research/finance_frontier_pilot')
-METRICS = ('greedy_strict', 'rerank_strict', 'any_strict_candidate')
+METRICS = (
+    'greedy_strict',
+    'rerank_strict',
+    'any_strict_candidate',
+    'any_candidate_under_scale_bound',
+    'unanimous_outside_scale_bound',
+)
 
 
 def git_source(repo, revision, name):
@@ -106,10 +112,21 @@ def main():
             grade.require(all(trace[k] == expected[k] for k in ('cases_sha256', 'run_sha256', 'native_posts'))
                           and data[arm][2] == old['counts'][arm], f'{arm}: archived counts or receipts differ')
     left, right = names
+    strict_gains_beyond_scale = {}
+    for name, keys in groups.items():
+        strict_gains_beyond_scale[name] = {}
+        for arm, other in ((left, right), (right, left)):
+            scores, opponent = data[arm][0], data[other][0]
+            strict_gains_beyond_scale[name][arm] = sum(
+                scores[tuple(key)]['any_strict_candidate']
+                and not opponent[tuple(key)]['any_candidate_under_scale_bound']
+                for key in keys
+            )
     print(json.dumps({
         'scope': 'archived verifier check' if args.archive_self_check else 'operator-matched TRAIN194',
         'counts': {'control': baseline_counts, **{arm: data[arm][2] for arm in names}},
         'source_pair': grade.summarize(groups, public, data[left][0], data[right][0], names=names, metrics=METRICS),
+        'strict_candidate_gains_beyond_other_arm_scale_bound': strict_gains_beyond_scale,
         'vs_control': {
             arm: grade.summarize(groups, public, data[arm][0], incumbent, names=(arm, 'control'), metrics=METRICS)
             for arm in names
