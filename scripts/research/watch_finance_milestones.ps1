@@ -1,11 +1,18 @@
 # Run with Windows PowerShell 5.1 in the signed-in user's session.
-param([switch]$BoundedAdmission)
+param(
+    [switch]$BoundedAdmission,
+    [ValidateRange(1, 2)][int]$BoundedVersion = 1
+)
+
+if ($PSBoundParameters.ContainsKey('BoundedVersion') -and -not $BoundedAdmission) {
+    throw '-BoundedVersion requires -BoundedAdmission.'
+}
 
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $logDir = Join-Path $env:LOCALAPPDATA 'JinRongResearch'
 $null = New-Item -ItemType Directory -Force -Path $logDir
-$suffix = if ($BoundedAdmission) { '-bounded' } else { '' }
+$suffix = if (-not $BoundedAdmission) { '' } elseif ($BoundedVersion -eq 1) { '-bounded' } else { "-bounded-v$BoundedVersion" }
 $log = Join-Path $logDir "finance-milestones$suffix.log"
 $instance = [System.Threading.Mutex]::new($false, "Local\JinRongFinanceMilestones$suffix")
 if (-not $instance.WaitOne(0)) { $instance.Dispose(); exit 0 }
@@ -65,8 +72,8 @@ finally:
     os.close(fd)
 '@
 if ($BoundedAdmission) {
-    $remote = $remote.Replace('joint_timing_tatqa_k4_control_cool300_pilot_v1', 'joint_timing_tatqa_k4_bounded_thermal_v1')
-    $remote = $remote.Replace('root / "official_after_verified_pilot_v1"', 'root.parent / "official_k4_bounded_thermal_v1"')
+    $remote = $remote.Replace('joint_timing_tatqa_k4_control_cool300_pilot_v1', "joint_timing_tatqa_k4_bounded_thermal_v$BoundedVersion")
+    $remote = $remote.Replace('root / "official_after_verified_pilot_v1"', ('root.parent / "official_k4_bounded_thermal_v{0}"' -f $BoundedVersion))
 }
 
 $shown = [System.Collections.Generic.HashSet[string]]::new()

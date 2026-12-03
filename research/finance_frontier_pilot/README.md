@@ -82,6 +82,8 @@ TAT-QA 逐题对固定双模型为 34 胜、39 负。接管的 97 题为 60 对 
 
 用 TRAIN128 和独立 Hard112 的同提示教师回执检验一致答复的补充接管。盲采纳可执行教师答案分别为 R3/H5 和 R5/H4。按运算符、操作数和尺度的置信度排序，再与现有最低 token 置信度比较。Hard112 合并两库，补充接管 10 道时语义排序为 R1/H2，原置信度为 R2/H2；接管 19 道时两者同为 R3/H2。TAT-QA 独立组接管 17 道时分别为 R2/H3 和 R2/H2。保持冻结门控，停止扩大置信度读出。零调用复算见 GB10 `analysis/train_full_teacher_v1/semantic_confidence_replay_v1.{py,json}`。
 
+固定历史教师接管回执，TAT-QA 的 86 份有效教师程序中有 7 份把本地对题改错。保持教师算式并事后枚举合法尺度，可挽回其中 2 份，另可修回双方原本都错的 4 题。尺度干预的理想上界为 627/718。直接把教师尺度换成本地尺度，31 个标签分歧中救回 4、错改 18。主方法保持冻结。见 GB10 `analysis/fresh_vs_archives_v1/teacher_scale_factor_replay_v1.{py,json}`。
+
 复核原始教师回执，TAT-QA 的 11 次未执行均为正常传输。回退后仍错的 7 道包括 3 道生成到 4,096 tokens 后无可见答案、3 道无法定位表格行和 1 道结构无效。单独修复长度终止或 DSL 错误的离线上限分别为 624 和 625。同配置复跑只覆盖其中一道表格行定位失败，仍未修复。
 
 教师交接对照在真实执行分歧且所有可执行分支共享无歧义、无显式冲突的表格定位时，对比原提示与追加至多两条定位信息。校准 13 题、独立复核 5 题均为 TRAIN。固定本地先答为 10/18，原提示达到 13/18（R5/H2，37,665 tokens），追加定位为 12/18（R4/H2，38,902 tokens）。独立 5 题各得 4 题。36 次调用全部完成，沿用原教师提示。见 `analysis/teacher_binding_pair_v1/live/collection.json`。
@@ -296,11 +298,11 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 两库全量按同一权重、端口、门控和温控指纹采集。双块入口只接受两个完整相邻块。从零开始时，FinQA 先做 17 对，再在偏移 1088 和 1120 分别单跑 32、27 题；TAT-QA 做 11 对，在 704 单跑 14 题。尾块仍传 `--cases 32`，由官方分母截短。已有试跑仅在指纹一致时续采。全量导出用同一工作树的 `plot_frontiers.py --joint-pareto FINQA_NAMESPACE TATQA_NAMESPACE --output OUTPUT`，由驱动核对两库完整分母。
 
-全量续采入口在 `research/finance-k4-thermal-recovery`（`fc4c74a2`）。用 `FINANCE_K4_BOUNDED_ADMISSION=1 bash run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE` 查看下一块。入口按选定权重与门控核对题序，逐次检查新容器回执、完整分片和 27B 恢复，再清理关闭分片的重复缓存并续采。两库收齐后导出八臂三轴对比，以及等接管数和等成本 Risk。新版程序的本地测试 46 项及 GB10 针对性测试 2 项通过，真实续采待首块交接。
+全量续采入口在 `research/finance-k4-thermal-recovery`（`f0c06a39`）。用 `FINANCE_K4_BOUNDED_ADMISSION=1 bash run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE` 查看下一块。入口按选定权重与门控核对题序，逐次检查新容器回执、完整分片和 27B 恢复，再清理关闭分片的重复缓存并续采。两库收齐后导出八臂三轴对比，以及等接管数和等成本 Risk。分组温控的本地测试 46 项及 GB10 针对性测试 2 项通过。重试入口已在 GB10 通过 shell 检查与预检，真实续采待首块交接。
 
-12 月 4 日 01:29 启动新版入口 `run_bounded_k4_pilot_gb10.sh`（`fc4c74a2`）。原 27B 已恢复。新版首次预检退出发生在模型调用前。核对没有在途请求后归档旧网关锁，7,488 条账本记录字节不变。新版首块在 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_bounded_thermal_v1/` 进入准备前冷却，实测验收后接续 `serving/official_k4_bounded_thermal_v1/`。两个新官方命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v1`，复用现行权重和门控。旧试跑、全量队列及新版首次预检退出现场均保留。
+12 月 4 日 01:53，分组温控 v1 试跑在首个计时请求之前因引擎日志多出一个成功生成请求而退出，现场无温控硬停，验收 0 题，27B 已恢复。v2 在冷却后从系统分配新的本机端口，要求引擎零生成入场并逐块对账。成功后，全量队列从该试跑回执读取同一端口。v2 准备冷却至少 300 秒，连续达标 180 秒，硬停规则沿用。两个命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v2`。试跑回执在既有队列下的 `joint_timing_tatqa_k4_bounded_thermal_v2/`，验收后自动接续 `serving/official_k4_bounded_thermal_v2/`。v1 全部回执保留。
 
-已登录的 Windows 用户可用 Windows PowerShell 5.1 启动[阶段提醒](../../scripts/research/watch_finance_milestones.ps1)，传入 `-BoundedAdmission` 监听新版队列。它用一次 SSH 连接监听结束回执，本机提醒与日志独立于 GB10 的运行和温控。新版日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded.log`。
+已登录的 Windows 用户可用 Windows PowerShell 5.1 启动[阶段提醒](../../scripts/research/watch_finance_milestones.ps1)，传入 `-BoundedAdmission -BoundedVersion 2` 监听现役队列。它用一次 SSH 连接监听结束回执，本机提醒与日志独立于 GB10 的运行和温控。v2 日志在 `%LOCALAPPDATA%\JinRongResearch\finance-milestones-bounded-v2.log`。
 
 滚动并发扩展位于 `research/finance-rolling-slots`（`ea4bf3f4`）。保持每块 32 题逐臂运行，允许每臂六或八个隔离槽。以归档序列估算缓存峰值，八槽下 CAR 和 BudgetVerify 的最长序列组合各在 FinQA 36/36、TAT-QA 22/23 个块可能超过 36,400 tokens。六槽下两种方法各在 FinQA 1/36 个块超过上限，对应两个不同的块，TAT-QA 均为 0/23。该估计未计入真实调度或缓存复用。见 `analysis/joint_pareto_steady_k4_v1/cache_envelope.json`。
 
