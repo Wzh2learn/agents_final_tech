@@ -153,6 +153,15 @@ if ((source_window)); then
         done
     done
     printf '%s\n' "$rc" >"$operation/source_window.exit.status"
+    if ((rc == 0)); then
+        score_rc=0
+        env CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 "$python" -B "$driver/compare_operator_sources.py" "$study" \
+            >"$operation/source_comparison.json.part" 2>"$operation/source_comparison.log" 8>&- || score_rc=$?
+        if ((score_rc == 0)); then
+            mv -T -- "$operation/source_comparison.json.part" "$operation/source_comparison.json"
+        fi
+        printf '%s\n' "$score_rc" >"$operation/source_comparison.exit.status"
+    fi
     "${resume[@]}" next >"$operation/verified_after_source_window.txt"
     flock -n 8
 fi
