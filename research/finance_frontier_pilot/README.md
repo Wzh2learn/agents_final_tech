@@ -115,6 +115,8 @@ FinQA 对七条基线的配对准确率差区间均高于零，共同计费用�
 
 TAT-QA 同样有更高的外部准确率参照。Phogat 等在官方 Dev 的 718 道算术题上，出版版表 2 报告微调 Phi-3-Medium 为 93.03%，预印本对应单元为 93.73%。采用出版版数值。其答案比较沿用 0.1% 相对容差与尺度归一的数值评分；Harsha 等在同一子集报告真实训练 93.03%、合成训练 90.80%，原文给出 Python 程序执行流程。尚未定位能把这些结果重评分到本项目严格执行口径的作者适配权重或逐题输出。三篇 PDF、全文及 RIS 已纳入 GB10 文献库。[Phogat 等，Findings 2024](https://aclanthology.org/2024.findings-emnlp.617/) · [数值评分 §4.1](https://arxiv.org/html/2311.14722v1#S4.SS1) · [Harsha 等，FinNLP 2025](https://aclanthology.org/2025.finnlp-1.7/)
 
+固定本项目 718 个已执行的最终答案，按预测与参考各自声明的尺度转换，再用 0.1% 相对容差比较。官方 EM 得 621 题，数值比较得 598 题（相对官方 R7/H30）。两种口径任一通过的并集为 628/718，较官方增加 0.97 pp。该复算只替换评分，保留既有生成、选答和接管记录。GB10 `analysis/fresh_vs_archives_v1/tatqa_phogat_tolerance_replay_v1.{py,json}`。
+
 固定 346 个接管位置和教师回答，重排后的本地答案经接管由 FinQA 821→867（R62/H16）、TAT-QA 604→621（R24/H7）。在同一对本地答案和教师答案之间按标签作理想选择，上限分别是 883、628。TAT-QA 要超过 626，至少需要净挽回 6 题；教师答案在另外三个本地候选中出现时有 R9/H5，在本地候选之外时有 R15/H2。两类都包含真实恢复和错改，作为接管后的失效诊断。见 `analysis/fresh_vs_archives_v1/teacher_adoption_ceiling.json`。
 
 在仅包含有同提示教师回执的 122 道 TAT-QA 题上，Risk 独选的 25 道有 3 道能救回、2 道会错改。保留 97 道现有接管的全部结果，即使额外补上这 3 道也只到 624/718，仍低于固定 Qwen→DeepSeek 的 626。冻结接管数为 97，在上述 122 道内依据评分事后换题，上界为 631/718，所选教师用量为 144,032 tokens（实际 172,204）。这个上界用于区分漏选和错改。两种门控均未覆盖的 596 道中，固定双模型独有的 33 道正确题里，30 道没有正确的本地候选。见 GB10 `analysis/fresh_vs_archives_v1/tatqa_observed_route_union_headroom.{py,json}`。
