@@ -374,6 +374,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 复用 TRAIN194 七个模型或提示配置的 1,358 份四采样回执。98 道 TAT-QA 难题使用相同采样种子，现行模型有 37 道无正确候选，其余六组取并集只能补出 9 道。短规划单独补出 7 道，含 4 道原四路一致错题。保持四个候选总数，以现行两条、短规划两条遍历 36 种组合，难题平均答对 54.56 道（现行 53、纯短规划 56）。采样种子不同的常规 TAT-QA 64 题上为 62.5（现行 63）。普通续训、成对和偏好均未在难题混采中超过现行 53。短规划在难题上有局部互补性，混用两种提示的实际成本需单独测量。正式对照继续用冻结权重和门控，先检验独立训练来源能否改善生成。见 GB10 `analysis/semantic_pair_extension_v1/archived_checkpoint_complementarity.{py,json}`。
 
+同样的四候选预算也在两库官方全集的原短程序与短规划适配器回执上复算。遍历固定取两条普通候选及两条短规划候选的 36 种索引组合，正确候选覆盖平均由 FinQA 871→880.14、TAT-QA 622→625.06。按原置信度规则选答，正确数平均由 821→820.33、604→598.56，TAT-QA 的所有组合均低于原始 604。候选略有互补，原选答规则无法兑现这部分增量，正式运行继续沿用单适配器。混采复算没有新增请求，也未测量混采预填充或墙时。见 GB10 `analysis/operand_planning_official_v1/mixed_four_candidates_replay_v1.{py,json}`。
+
 恢复上下文先查已有回执。GB10 实验根目录为 `~/wzh/research_evidence/finance_frontier_joint_compact_20261127_v1/`。试跑查 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_bounded_thermal_v3/{pid,status,exit.status}`，训练对照及全量接续查 `serving/official_k4_bounded_thermal_v3/`。运行中沿用原进程。队列异常退出时核对温控、27B 恢复和网关后，从已验收前缀接续。
 
 1. **在单臂内排空后复查温度。** 原四槽首块在加载后冷却 302 秒至 48.7°C。Author Cascade 入场为 55.3°C，运行约 5 分 35 秒后触发热停。新版每臂至多四题一组，排空后再检查温度并按 300 或 900 秒冷却，仍需连续 180 秒达标。两库保持相同准入规则，冷却另计，每题计时从该题实际提交开始。下一次试跑验证效果。
