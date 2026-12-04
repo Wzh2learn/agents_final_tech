@@ -27,6 +27,8 @@ from table_scope_replay import representation
 
 SAMPLE_COUNTS = (1, 4, 8)
 COMPACT_SYSTEM = 'Answer the provided task using the supplied evidence.'
+REPORT_FIELDS = tuple(field for field in PUBLIC_FIELDS if field != 'question')
+REPORT_PREFIX_LAYOUT = 'question-last-v1'
 OPERAND_PLAN_INSTRUCTION = (
     '\nFirst write Plan: with up to two operand sources in order: Trow,col (table), '
     'Pparagraph (pre-text), Qparagraph (post-text), all zero-based. Use ? if unresolved.'
@@ -45,7 +47,7 @@ COUNTERS = {
 }
 
 
-def compact_prompt(row, planned=False):
+def compact_prompt(row, planned=False, *, report_prefix_layout=False):
     """Build the same label-free user message for each dataset."""
     task = 'Solve the financial numerical reasoning question using only the supplied report.'
     directions = (
@@ -55,8 +57,20 @@ def compact_prompt(row, planned=False):
     )
     if planned:
         directions += OPERAND_PLAN_INSTRUCTION
-    public = {field: row[field] for field in PUBLIC_FIELDS}
+    fields = (*REPORT_FIELDS, 'question') if report_prefix_layout else PUBLIC_FIELDS
+    public = {field: row[field] for field in fields}
     return f'{task}\n{directions}\n\n{json.dumps(public, ensure_ascii=False)}'
+
+
+def _collection_rows(public, report_prefix_layout):
+    if not report_prefix_layout:
+        return list(enumerate(public))
+    groups = {}
+    for index, row in enumerate(public):
+        context = [row['dataset'], *(row[field] for field in REPORT_FIELDS)]
+        group = json.dumps(context, ensure_ascii=False)
+        groups.setdefault(group, []).append((index, row))
+    return [item for members in groups.values() for item in members]
 
 
 def compact_request(prompt, model, *, n, max_tokens, temperature, seed, logprobs=True, cache_salt=None):
@@ -194,10 +208,11 @@ def evaluate_choices(row, response, n):
 
 
 def call_compact(row, *, base, model, n, max_tokens, temperature, seed, timeout=120,
-                 logprobs=True, cache_salt=None, measure_engine=False, planned=False):
+                 logprobs=True, cache_salt=None, measure_engine=False, planned=False, report_prefix_layout=False):
     """Run one native request. Engine measurement requires an exclusive serial server."""
     base = local_endpoint(base)
-    request = compact_request(compact_prompt(row, planned=planned), model, n=n, max_tokens=max_tokens,
+    request = compact_request(compact_prompt(row, planned=planned, report_prefix_layout=report_prefix_layout),
+                              model, n=n, max_tokens=max_tokens,
                               temperature=temperature, seed=seed, logprobs=logprobs, cache_salt=cache_salt)
     metrics_url = base.removesuffix('/v1') + '/metrics'
     before = None
@@ -285,8 +300,11 @@ def main():
     parser.add_argument('--planned', action='store_true')
     parser.add_argument('--without-logprobs', action='store_true')
     parser.add_argument('--measure-exclusive-engine', action='store_true')
-    parser.add_argument('--shared-request-cache', action='store_true',
-                        help='Allow whole-request prefix reuse between arms and questions')
+    cache_mode = parser.add_mutually_exclusive_group()
+    cache_mode.add_argument('--shared-request-cache', action='store_true',
+                            help='Allow prefix reuse with the original question-first prompt and order')
+    cache_mode.add_argument('--report-prefix-layout', action='store_true',
+                            help='Group identical public reports and place question last for report-prefix reuse')
     parser.add_argument('--workers', type=int, default=1,
                         help='Parallel collection with aggregate engine counters for each n')
     args = parser.parse_args()
@@ -298,31 +316,47 @@ def main():
     has_tatqa = any(row['dataset'] == 'tatqa' for row in public)
     if args.metric_dir is None and has_tatqa:
         parser.error('--metric-dir is required to grade TAT-QA')
+    run_path = args.output / 'run.json'
+    if args.report_prefix_layout and run_path.is_file():
+        previous = json.loads(run_path.read_text(encoding='utf-8'))
+        if previous.get('report_prefix_layout') != REPORT_PREFIX_LAYOUT:
+            raise ValueError('Frozen compact prompt layout differs; use a fresh namespace')
+        raise FileExistsError('Report-prefix timing requires a fresh run namespace')
     # The legacy loaders populate shared Python modules on first use.
     finqa.executor()
     if has_tatqa:
         _metric_type(args.metric_dir)
     args.output.mkdir(parents=True, exist_ok=False)
     run_salt = uuid4().hex
-    metadata = vars(args)
-    freeze(args.output / 'run.json', {
+    metadata = {key: value for key, value in vars(args).items() if key != 'report_prefix_layout'}
+    if args.report_prefix_layout:
+        metadata.update(report_prefix_layout=REPORT_PREFIX_LAYOUT, shared_request_cache=True)
+    freeze(run_path, {
         **{key: str(value) if isinstance(value, Path) else value for key, value in metadata.items()},
         'compiler_sha256': digest_file(Path(__file__).with_name('table_scope_replay.py')),
         'scorer_sha256': digest_file(Path(__file__).with_name('scoring.py')),
         'runner_sha256': digest_file(Path(__file__)), 'panel_sha256': identity, 'run_salt': run_salt,
         'serving_profile_sha256': digest_file(args.serving_profile),
     })
+    collection_rows = _collection_rows(public, args.report_prefix_layout)
+
     def collect(job):
         case_number, row, n = job
         key = row['dataset'], row['id']
-        salt = None if args.shared_request_cache else sha256(f'{run_salt}:{case_number}:{n}'.encode()).hexdigest()
+        if args.report_prefix_layout:
+            salt = sha256(f'{run_salt}:{row["dataset"]}'.encode()).hexdigest()
+        else:
+            salt = None if args.shared_request_cache else sha256(f'{run_salt}:{case_number}:{n}'.encode()).hexdigest()
         temperature = args.single_temperature if n == 1 else args.temperature
         case = call_compact(row, base=args.base, model=args.model, n=n, max_tokens=args.max_tokens,
                             temperature=temperature, seed=args.seed + case_number * 8, timeout=args.timeout,
                             logprobs=not args.without_logprobs, cache_salt=salt,
-                            measure_engine=args.measure_exclusive_engine and args.workers == 1, planned=args.planned)
+                            measure_engine=args.measure_exclusive_engine and args.workers == 1, planned=args.planned,
+                            report_prefix_layout=args.report_prefix_layout)
         case.update(id=row['id'], dataset=row['dataset'], n=n, report=row['report'],
                     score=grade_choices(row, case['decision'], gold[key], args.metric_dir))
+        if args.report_prefix_layout:
+            case['panel_index'] = case_number
         return case
 
     def snapshot():
@@ -340,7 +374,7 @@ def main():
             grouped.setdefault(f'{case["dataset"]}/n{case["n"]}', []).append(summary_case)
 
         if args.workers == 1:
-            for index, row in enumerate(public):
+            for index, row in collection_rows:
                 offset = index % len(args.n)
                 for n in args.n[offset:] + args.n[:offset]:
                     record(collect((index, row, n)))
@@ -353,7 +387,8 @@ def main():
                         raise RuntimeError('exclusive engine measurement requires an idle service')
                     started = perf_counter()
                     with ThreadPoolExecutor(max_workers=args.workers) as pool:
-                        for case in pool.map(collect, ((i, row, n) for i, row in enumerate(public)
+                        for case in pool.map(collect, ((index, row, n)
+                                                       for index, row in collection_rows
                                                        if row['dataset'] == dataset)):
                             record(case)
                     elapsed = perf_counter() - started

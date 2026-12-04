@@ -1,4 +1,4 @@
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import sys
@@ -52,6 +52,22 @@ class CompactConsensusTest(unittest.TestCase):
         self.assertNotIn('private-', prompt)
         self.assertIn('Final scale:', prompt)
         self.assertIn('Plan:', compact.compact_prompt(other, planned=True))
+
+    def test_report_prefix_changes_only_field_order_and_groups_exact_public_context(self):
+        same_report = {**ROW, 'id': 'second', 'report': 'other-private-key', 'question': 'How much was sold?'}
+        other_text = {**ROW, 'post_text': ['Additional detail.']}
+        other_dataset = {**ROW, 'dataset': 'tatqa'}
+        prompt = compact.compact_prompt(ROW, planned=True, report_prefix_layout=True)
+        original = compact.compact_prompt(ROW, planned=True)
+        before, after = original.split('\n\n', 1), prompt.split('\n\n', 1)
+        self.assertEqual(before[0], after[0])
+        self.assertEqual(json.loads(before[1]), json.loads(after[1]))
+        self.assertEqual(list(json.loads(after[1])), ['table', 'pre_text', 'post_text', 'question'])
+        self.assertEqual(prompt.split('"question":')[0],
+                         compact.compact_prompt(same_report, planned=True, report_prefix_layout=True)
+                         .split('"question":')[0])
+        ordered = compact._collection_rows([ROW, other_text, other_dataset, same_report], True)
+        self.assertEqual([index for index, _ in ordered], [0, 3, 1, 2])
 
     def test_native_execution_changes_the_choice_by_majority(self):
         result = compact.evaluate_choices(ROW, {'choices': [choice(3, 12), choice(0, 9), choice(2, 12), choice(1, 12)]}, 4)
@@ -173,3 +189,68 @@ class CompactConsensusTest(unittest.TestCase):
             self.assertEqual(summary['known_engine_work'], 0)
             self.assertEqual(summary['engine_work']['locally_computed_prefill_tokens'], 216)
             self.assertEqual(summary['engine_work']['locally_computed_tokens'], 320)
+
+    def test_report_prefix_cli_preserves_original_seeds_and_freezes_namespace(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            records = [ROW, {**ROW, 'id': 'second', 'pre_text': ['Another report.']},
+                       {**ROW, 'id': 'third', 'question': 'What is the total?'}]
+            for filename, values in (
+                ('public.jsonl', records),
+                ('references.jsonl', [{'dataset': 'finqa', 'id': row['id'], 'gold': {'exe_ans': 12}} for row in records]),
+            ):
+                (root / filename).write_text(''.join(json.dumps(row) + '\n' for row in values), encoding='utf-8')
+            (root / 'serving.json').write_text('{}', encoding='utf-8')
+            args = ['compact_consensus', '--panel', directory, '--model', 'student',
+                    '--base', 'http://127.0.0.1:8000/v1', '--serving-profile', str(root / 'serving.json'),
+                    '--n', '1', '4', '--seed', '17']
+
+            def fetch(request, **_):
+                n = json.loads(request.data)['n']
+                return BytesIO(json.dumps({'model': 'student', 'choices': [choice(i, 12) for i in range(n)]}).encode())
+
+            def run(output, *flags):
+                with patch.object(sys, 'argv', [*args, '--output', str(root / output), *flags]):
+                    compact.main()
+                path = root / output
+                return (json.loads((path / 'run.json').read_text(encoding='utf-8')),
+                        [json.loads(line) for line in (path / 'cases.jsonl').read_text(encoding='utf-8').splitlines()])
+
+            with patch.object(compact, 'urlopen', side_effect=fetch) as requests:
+                legacy_run, legacy = run('legacy')
+                shared_run, shared = run('shared', '--shared-request-cache')
+                prefix_run, prefix = run('prefix', '--report-prefix-layout')
+                parallel_run, parallel = run('parallel', '--report-prefix-layout', '--workers', '2')
+                for output, error, message in (
+                    ('legacy', ValueError, 'layout differs'), ('prefix', FileExistsError, 'fresh run namespace'),
+                ):
+                    with self.assertRaisesRegex(error, message):
+                        run(output, '--report-prefix-layout')
+                with patch.object(sys, 'stderr', StringIO()) as stderr, self.assertRaises(SystemExit) as conflict:
+                    run('both', '--shared-request-cache', '--report-prefix-layout')
+                self.assertEqual(conflict.exception.code, 2)
+                self.assertIn('not allowed with argument', stderr.getvalue())
+                self.assertEqual(requests.call_count, 24)
+
+            self.assertNotIn('report_prefix_layout', legacy_run)
+            self.assertNotIn('report_prefix_layout', shared_run)
+            self.assertEqual(prefix_run['report_prefix_layout'], compact.REPORT_PREFIX_LAYOUT)
+            self.assertEqual(parallel_run['report_prefix_layout'], compact.REPORT_PREFIX_LAYOUT)
+            self.assertFalse(legacy_run['shared_request_cache'])
+            self.assertTrue(prefix_run['shared_request_cache'])
+            self.assertTrue(all('cache_salt' not in row['request'] for row in shared))
+            self.assertTrue(all('panel_index' not in row for row in legacy + shared))
+            self.assertEqual([row['request']['messages'] for row in shared], [row['request']['messages'] for row in legacy])
+            self.assertEqual([(row['panel_index'], row['n']) for row in prefix],
+                             [(0, 1), (0, 4), (2, 1), (2, 4), (1, 4), (1, 1)])
+            self.assertEqual([(row['panel_index'], row['n']) for row in parallel],
+                             [(0, 1), (2, 1), (1, 1), (0, 4), (2, 4), (1, 4)])
+            seeds = {(row['id'], row['n']): row['request']['seed'] for row in legacy}
+            for cases in (prefix, parallel):
+                salt_groups = {index: {row['request']['cache_salt'] for row in cases if row['panel_index'] == index}
+                               for index in range(3)}
+                self.assertTrue(all(len(salts) == 1 for salts in salt_groups.values()))
+                self.assertEqual(salt_groups[0], salt_groups[2])
+                self.assertEqual(salt_groups[0], salt_groups[1])
+                self.assertEqual({(row['id'], row['n']): row['request']['seed'] for row in cases}, seeds)
+            self.assertNotEqual(prefix[0]['request']['cache_salt'], parallel[0]['request']['cache_salt'])
