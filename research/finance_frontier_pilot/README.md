@@ -109,7 +109,7 @@
 
 FinQA 对七条基线的配对准确率差区间均高于零，共同计费用量节省 2.08%–76.87%。TAT-QA 对最强固定 Qwen→DeepSeek 少对 5 题，差值区间为 [−3.22, 1.91] pp，共同计费用量少 59.16%。回放采用原 3,000 题适配器和原 TRAIN 门控，八臂成本及逐对区间见 GB10 `analysis/fresh_vs_archives_v1/all_matched_cost.json`。六槽前缀及四槽在线协议使用额外训练 256 道旧题的普通监督臂及其冻结 TRAIN 门控。同条件在线墙时按实际权重另表报告，已验收的首块见[对标提速与温控试跑](#对标提速与温控试跑)。
 
-对八臂计费完整的同一批题，以报告为单位配对重采样 10,000 次，逐对给出准确率和每题 token 差的 95% 联合置信区域。FinQA 的 1,136 题来自 377 个报告，对七条基线中六条同时支持准确率提升和用量下降；对 DeepSeek 直跑的用量差区间为 [−132, 54] tokens／题。TAT-QA 的 715 题来自 277 个报告，对 CAR 和两条 BudgetVerify 同时支持两轴改善；对作者版 Cascade 的准确率差区间为 [−0.71, 5.29] pp。对固定 Qwen→DeepSeek，准确率差区间为 [−3.67, 2.27] pp，同时每题节省 1,521–1,857 tokens。此处采用原 3,000 题适配器回执。分析与结果见 GB10 `analysis/fresh_vs_archives_v1/joint_accuracy_token_ci_v1.{py,json}`（Python 3.12.3）。
+对八臂计费完整的同一批题，以报告为单位配对重采样 10,000 次，逐对给出准确率和每题 token 差的 95% 联合置信区域。FinQA 的 1,136 题来自 377 个报告，对七条基线中六条同时支持准确率提升和用量下降；对 DeepSeek 直跑的用量差区间为 [−132, 54] tokens／题。TAT-QA 的 715 题来自 277 个报告，对 CAR 和两条 BudgetVerify 同时支持两轴改善；对作者版 Cascade 的准确率差区间为 [−0.71, 5.29] pp。对固定 Qwen→DeepSeek，准确率差区间为 [−3.67, 2.27] pp，同时每题节省 1,521–1,857 tokens。此处采用原 3,000 题适配器回执。分析与结果见 GB10 `analysis/fresh_vs_archives_v1/joint_accuracy_token_ci_v1.{py,json}`（Python 3.12.3），同目录 `joint_accuracy_token_ci_v1_figure.{pdf,png}` 为英文论文图。
 
 外部准确率参照 DCRC 的 DSA-7B 在 FinQA 测试集报告 84.66%，采用 FinQA 与 ConvFinQA 训练集及 1% 容差。原文给出了训练和评分描述，本次未找到可取得的作者权重、逐题预测或评分实现。本项目固定的 1,147 题级联输出在原尺度处理之上仅加 1% 相对容差时为 875/1,147（76.29%）。这一敏感性复算用于核对量级。正式同口径比较仍用上表的严格执行分和同题用量。[DCRC 原文 §4.1 与表 1](https://arxiv.org/html/2605.31064v1#S4.SS1)
 
