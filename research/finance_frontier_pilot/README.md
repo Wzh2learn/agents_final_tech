@@ -173,6 +173,8 @@ Novikova 等在 FinQA 与 TAT-QA TRAIN 上复查全票一致、却与参考不�
 
 为检验算式结构选择，从原始 TRAIN 找到 51 个来源组内的真实问题对。同组两题共享报告、表文及同一组数值证据，程序结构不同；交换两题的程序后遍历尺度仍错。冻结 32 对（TAT-QA 24、FinQA 8），其中主要对照为绝对差额与相对变化。数值证据集合固定，操作数重复次数可以不同。见 `training/semantic_operator_contrast_v1/PROVENANCE.json`。
 
+用同一源分组再找真实取数对照，固定报告、表文、算式结构、常量位置和尺度，两道原题使用不同的唯一定位数值。原程序逐题通过，交叉提交遍历合法尺度仍错。原 3,000 道 TRAIN 中每来源保留一对，得到 FinQA 89 组、TAT-QA 85 组；其中只改变一处绑定的分别有 43 组和 3 组。样本与官方及 TRAIN194 来源隔离，可用于考察多处证据选择。此次只锁定已有样本。见 `training/semantic_grounded_operand_contrast_v1/{prepare.py,pairs.jsonl,PROVENANCE.json}`。
+
 另锁定 9 对没有进入原 3,000 题或已排队两臂的 TAT-QA 真实问题作开发验证。九对均为绝对差额与相对变化，交换程序的 18 次执行全部评分失败。来源曾用于未开训的数据准备，使用这些来源训练的模型须另选验证题。见 `analysis/semantic_operator_holdout_v1/panel/manifest.json`。
 
 在原 3,000 题中，固定题目与操作数、交换绝对差额和相对变化，可从 860 道 TAT-QA 和 206 道 FinQA 构造可执行但在全部合法尺度下仍错的反例。按来源和方向锁定 256 条（TAT-QA 172、FinQA 84）。已将原适配器的 9 对真实题诊断排在换值配对实验之后，先量化明确运算混淆再决定是否训练。见 `training/semantic_operator_preferences_v1/PROVENANCE.json` 和 `serving/queued_operator_holdout_base_v1/`。
