@@ -146,7 +146,8 @@ if ((source_window)); then
             hold="$operation/$source_label.hold.json"
             printf '%s %s\n' "$(date -Iseconds)" "$source_label" >"$operation/status"
             if [[ $phase == train ]]; then
-                bash "$source_driver" "$study" "$panel" "$source_label" --source-diversity-train "$arm" 8>&- || rc=$?
+                env -u FINANCE_TIMING_LOOPBACK_PORT bash "$source_driver" "$study" "$panel" "$source_label" \
+                    --source-diversity-train "$arm" 8>&- || rc=$?
             else
                 "$python" -B "$guard" cooldown --seconds 300 --stable-seconds 180 --nvidia-smi-telemetry \
                     --log "$operation/$source_label.cooldown.jsonl" 8>&-
