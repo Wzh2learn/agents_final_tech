@@ -115,6 +115,8 @@ FinQA 对七条基线的配对准确率差区间均高于零，共同计费用�
 
 TAT-QA 同样有更高的外部准确率参照。Phogat 等在官方 Dev 的 718 道算术题上，出版版表 2 报告微调 Phi-3-Medium 为 93.03%，预印本对应单元为 93.73%。采用出版版数值。其答案比较沿用 0.1% 相对容差与尺度归一的数值评分；Harsha 等在同一子集报告真实训练 93.03%、合成训练 90.80%，原文给出 Python 程序执行流程。尚未定位能把这些结果重评分到本项目严格执行口径的作者适配权重或逐题输出。三篇 PDF、全文及 RIS 已纳入 GB10 文献库。[Phogat 等，Findings 2024](https://aclanthology.org/2024.findings-emnlp.617/) · [数值评分 §4.1](https://arxiv.org/html/2311.14722v1#S4.SS1) · [Harsha 等，FinNLP 2025](https://aclanthology.org/2025.finnlp-1.7/)
 
+Phogat 等的表 5 固定 1,500 道训练题，将其中 500 道 FinQA 换成 TAT-QA 后，Phi-3-Medium 的 TAT-QA 准确率由 85.79% 升至 88.16%，FinQA 由 74.71% 降至 72.44%。TAT-QA 单库 4,878 题的 93.03% 对应 **70.96% FinQA**。本项目比较共享主力时同时报告两库效果，来源对照匹配更新次数和操作链，以检验同数据量下的实际增量。[Phogat 等，表 5](https://aclanthology.org/2024.findings-emnlp.617.pdf#page=7)
+
 固定本项目 718 个已执行的最终答案，按预测与参考各自声明的尺度转换，再用 0.1% 相对容差比较。官方 EM 得 621 题，数值比较得 598 题（相对官方 R7/H30）。两种口径任一通过的并集为 628/718，较官方增加 0.97 pp。该复算只替换评分，保留既有生成、选答和接管记录。GB10 `analysis/fresh_vs_archives_v1/tatqa_phogat_tolerance_replay_v1.{py,json}`。
 
 将同一 718 题的参考推导通过现有四则 DSL 转写器和评分器离线复放。688 题存在可通过的参考程序，其中 474 题可直接沿用原标注尺度。紧凑级联的 97 道错题中有 81 道可通过；其中四个本地候选全错的 82 道里有 67 道可通过，且有 56 道无需改原尺度。这为继续提高正确算式的候选覆盖提供了直接证据。其余题包含参考式转换失败或执行值不匹配，能否用等价 DSL 表达仍未判定。参考推导仅用于离线归因。见 GB10 `analysis/confidence_official_replay_v1/tatqa_reference_dsl_reachability_v1.{py,json}`。
