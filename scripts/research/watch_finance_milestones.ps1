@@ -32,6 +32,7 @@ function Show-Milestone([string]$Message) {
 
 $remote = @'
 import ctypes
+import json
 import os
 from pathlib import Path
 
@@ -40,6 +41,12 @@ jobs = {
     "PILOT": root / "joint_timing_tatqa_k4_control_cool300_pilot_v1",
     "OFFICIAL": root / "official_after_verified_pilot_v1",
 }
+prefixes = {}
+watch_prefixes = False
+if watch_prefixes:
+    benchmark = root.parents[2] / "finance_frontier_benchmark_20261120_v2"
+    prefixes = {dataset: benchmark / f"joint_full_timing_{dataset}_k4_bounded_thermal_v3"
+                for dataset in ("finqa", "tatqa")}
 lib = ctypes.CDLL(None, use_errno=True)
 fd = lib.inotify_init1(os.O_CLOEXEC)
 if fd < 0:
@@ -55,9 +62,20 @@ def watch(path):
 for path in jobs.values():
     watch(path.parent)
     watch(path)
+reported_prefixes = dict.fromkeys(prefixes, 0)
 print("READY")
 try:
     while jobs:
+        for dataset, path in prefixes.items():
+            watch(path.parent)
+            watch(path)
+            try:
+                complete = json.loads((path / "progress.json").read_text())["complete_paired_questions"]
+            except FileNotFoundError:
+                continue
+            if complete > reported_prefixes[dataset]:
+                print("PREFIX", dataset, complete, flush=True)
+                reported_prefixes[dataset] = complete
         for name, path in list(jobs.items()):
             watch(path)
             receipt = path / "exit.status"
@@ -74,12 +92,15 @@ finally:
 if ($BoundedAdmission) {
     $remote = $remote.Replace('joint_timing_tatqa_k4_control_cool300_pilot_v1', "joint_timing_tatqa_k4_bounded_thermal_v$BoundedVersion")
     $remote = $remote.Replace('root / "official_after_verified_pilot_v1"', ('root.parent / "official_k4_bounded_thermal_v{0}"' -f $BoundedVersion))
+    if ($BoundedVersion -eq 3) { $remote = $remote.Replace('watch_prefixes = False', 'watch_prefixes = True') }
 }
 
 $shown = [System.Collections.Generic.HashSet[string]]::new()
+$prefixesShown = @{ finqa = 0; tatqa = 0 }
 if (Test-Path -LiteralPath $log) {
     Get-Content -LiteralPath $log | ForEach-Object {
         if ($_ -match ' (PILOT|OFFICIAL) \d+$') { $null = $shown.Add($Matches[1]) }
+        if ($_ -match ' PREFIX (finqa|tatqa) (\d+)$') { $prefixesShown[$Matches[1]] = [int]$Matches[2] }
     }
 }
 
@@ -89,6 +110,14 @@ try {
             -o ServerAliveInterval=20 -o ServerAliveCountMax=3 jinrong-dev-campus python3 -u - |
             ForEach-Object {
                 if ($_ -eq 'READY') { Write-Receipt 'READY' }
+                if ($_ -match '^PREFIX (finqa|tatqa) (\d+)$') {
+                    $dataset = $Matches[1]
+                    $complete = [int]$Matches[2]
+                    if ($complete -gt $prefixesShown[$dataset]) {
+                        Write-Receipt "PREFIX $dataset $complete"
+                        $prefixesShown[$dataset] = $complete
+                    }
+                }
                 if ($_ -match '^(PILOT|OFFICIAL) (\d+)$' -and $shown.Add($Matches[1])) {
                     $label = if ($Matches[1] -eq 'PILOT') { 'TAT-QA pilot' } else { 'FinQA / TAT-QA full benchmark' }
                     $code = $Matches[2]
