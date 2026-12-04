@@ -820,6 +820,43 @@ def test_bounded_arm_drains_between_thermal_checks(timing, question, monkeypatch
                 timing.validate_thermal_batch({**batch, **changed}, profile, 6, policy=policy)
 
 
+@pytest.mark.parametrize('window_count', [0, 3, 5])
+def test_cooldown_groups_prioritize_long_cloud_routes_only_during_overlap(timing, window_count):
+    from cooldown_cloud_schedule import bounded_interleaved_arms
+
+    order = ('deepseek-direct', 'joint-compact', 'ds-first', 'author-cascade', 'qwen-first', 'car-compiled')
+    cloud = {'qwen-first', 'ds-first', 'deepseek-direct'}
+    launches, overlapped = [], []
+    pool, lock = object(), object()
+    receipt = {'thermal_wait_seconds': 0}
+
+    def steady_arm(actor_pool, rows, policy, measure, workers, campus_lock):
+        assert actor_pool is pool and workers == 4 and campus_lock is lock
+        launches.append((policy, rows[0]))
+        record = {'status': 'complete', 'local_call_cost': {'calls': int(policy not in cloud)}}
+        return {index: (record.copy(), None, None) for index in range(len(rows))}
+
+    def guard(policy, *, during_cooldown=None):
+        if during_cooldown is not None and len(overlapped) < window_count:
+            overlap = during_cooldown(receipt)
+            overlapped.append((overlap['cloud_policy'], overlap['cloud_group_offset']))
+            return {**receipt, 'cloud_overlap': overlap}
+        return receipt
+
+    result = bounded_interleaved_arms(pool, list(range(8)), order, None, 4, lock, guard, 4,
+                                      steady_arm=steady_arm, cloud_policies=cloud)
+    priority = [(policy, offset) for policy in ('qwen-first', 'ds-first', 'deepseek-direct') for offset in (0, 4)]
+    fifo = [(policy, offset) for policy in order if policy in cloud for offset in (0, 4)]
+    drained = [group for group in fifo if group not in overlapped]
+    assert overlapped == priority[:window_count]
+    assert [group for group in launches if group[0] in cloud] == overlapped + drained
+    assert launches[-len(drained):] == drained
+    assert list(result) == list(order)
+    for measured, _, boundary in result.values():
+        assert list(measured) == list(range(8))
+        assert [group['group_offset'] for group in boundary['thermal_groups']] == [0, 4]
+
+
 def test_joint_shard_preserves_legacy_plan_and_rejects_wave_mixing(timing, question, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'fcntl', SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=lambda *_: None))
     ns = tmp_path / 'timed'

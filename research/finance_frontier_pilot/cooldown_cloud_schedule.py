@@ -5,6 +5,9 @@ from subprocess import SubprocessError
 from time import monotonic
 
 
+COOLDOWN_CLOUD_PRIORITY = {'qwen-first': 0, 'ds-first': 1, 'deepseek-direct': 2}
+
+
 def bounded_interleaved_arms(pool, block, order, measure, workers, campus_lock, thermal_check, group_size,
                              *, steady_arm, cloud_policies):
     """Return timed arm results in frozen policy order, including a failed prefix."""
@@ -46,7 +49,13 @@ def bounded_interleaved_arms(pool, block, order, measure, workers, campus_lock, 
     def fill_cloud(admission):
         if failed or not pending_cloud:
             return None
-        policy, start = pending_cloud.popleft()
+        # Prefer the longer measured cloud routes inside cooling windows.
+        _, index = min(
+            (COOLDOWN_CLOUD_PRIORITY.get(policy, len(COOLDOWN_CLOUD_PRIORITY)), index)
+            for index, (policy, _) in enumerate(pending_cloud)
+        )
+        policy, start = pending_cloud[index]
+        del pending_cloud[index]
         begin, end = run_group(policy, start, admission)
         return {'cloud_policy': policy, 'cloud_group_offset': start,
                 'cloud_started_monotonic': begin, 'cloud_finished_monotonic': end}
