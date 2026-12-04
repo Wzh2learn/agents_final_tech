@@ -173,6 +173,8 @@ Novikova 等在 FinQA 与 TAT-QA TRAIN 上复查全票一致、却与参考不�
 
 规划版官方全量现已完成 3,730 个本地请求。FinQA 贪心从 822 降至 789（R16/H49），四采样从 813 降至 784（R37/H66）。TAT-QA 分别从 605 降至 600（R11/H16）、从 592 降至 586（R22/H28）。两库四采样正确候选覆盖仍为 871 和 622 题。每题四采样墙时中位数分别增加 1.02 和 1.09 秒。用同一批历史教师回放，原紧凑版、规划全文版、规划答案段版分别为 FinQA 853、843、845 与 TAT-QA 619、613、620。答案段版发出更多接管请求，新教师覆盖不足以确定全量收益。保留原紧凑模型和冻结门控作为在线对标主力。见 `analysis/operand_planning_official_v1/{report,route_replay,answer_only_route_replay}.json`。
 
+复放未接管且四票一致的官方题。TAT-QA 有 31 道紧凑级联错而固定 Qwen→DeepSeek 对的题，规划四候选覆盖 5 道，现行置信度选答命中 2 道。FinQA 对应 33 道，覆盖 6 道、命中 2 道。若将全部未接管且四票一致的答案换成规划选答，两库分别救回 FinQA 4、TAT-QA 3 道，错改 32/683、13/541 道原对题。该结果定位规划臂的额外候选覆盖与保持损失，继续沿用现行生成。两次复算均复用归档回执，新增模型调用为零。见 GB10 `analysis/operand_planning_official_v1/unrouted_unanimous_gap_v1.{py,json}`。
+
 针对算式结构正确、操作数绑定错误的情况，使用 24 个独立 TAT-QA TRAIN 来源的同单位换值配对，18 道为多步。每对交换两个公开表格值，程序只替换一个绑定。原题与变体各自通过原生评分，交叉提交即使遍历合法尺度仍错。两臂各 208 条记录、52 次更新，编码量均为 213,932 tokens，其中监督 tokens 为 5,488。冻结的 194 道 TRAIN 验证题与新增配对、回放均无来源交集。见 `training/semantic_pair_extension_v1/TRAIN_PROTOCOL.json` 和 `analysis/semantic_pair_extension_v1/EVAL_PROTOCOL.json`。
 
 两臂共收齐 776 条本地原生回执。TAT-QA 困难集上，成对臂的四采样多数票从 48→50/98，正确候选覆盖从 56→58/98，均为 R2/H0。贪心及当前部署的置信度选答均为 50/98，四候选一致且遍历合法尺度仍错均为 23 道。常规集两臂贪心及四采样置信度选答均为 84/96。沿用原紧凑模型，继续检验已排队的减法换序与尺度反例。见 `analysis/semantic_pair_extension_v1/EVAL_REPORT.json`。
