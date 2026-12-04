@@ -38,6 +38,8 @@
 
 统一门控主点在 TRAIN 上冻结为四采样、20% 名义预算。官方触发 FinQA 249/1,147、TAT-QA 97/718。统一提示下的 346 份 DeepSeek 回执全部采完，用量完整。复用固定本地四候选，替换为可执行教师答案后，FinQA 得 **866/1,147**（R65/H12，2,211,234 tokens），TAT-QA 得 **618/718**（R30/H4，833,550 tokens）。其中教师用量 587,730 和 172,204 tokens。相同本地答案接历史教师会得到 852 和 615。新回执与配对结果见 `serving/stage2_fresh_v1/`。
 
+**冻结级联。** 一次 vLLM 请求生成四个程序。只给可执行候选投票，票键保留换算后的终值和声明尺度。用最大票数除以总候选数得到一致率，未执行候选仍计入分母。先取严格多数的首条程序，缺少严格多数时取首条可执行程序，作为门控参照。门控按「是否有可执行候选、一致率、参照程序的最低生成 token 对数概率」升序排序。两库共用一个无标签 TRAIN 截点，在 20% 名义上限内接纳整组精确平局，一致率为 1 的题保留本地。实际选答在不足四票一致时改取最低 token 对数概率最高的可执行候选。被接管时，DeepSeek 收到同一公开题面，教师程序可执行时替换本地程序。四槽 v3 首块中，重排改变 2 道题的本地选答，冻结门控触发 3 次。固定原阈值、用重排后程序的置信度重放，该批三道接管均保留。门控与选答分别见 [compact_frontier.py](compact_frontier.py) 和 [live_policy_timing.py](live_policy_timing.py)。
+
 编译器仍含兼容旧 FinQA 提示的缺尺度回退。移除此分支后复放同一批 346 个教师回答，249 道 FinQA 和 97 道 TAT-QA 的提交、表格投影与已采用的编译路径均逐题一致，教师正确数分别为 136、56。本地两库单答和四采样的 3,730 份请求、9,325 个候选也逐条复放，执行结果、选答及门控输入全部一致。现有主表对这条兼容分支的贡献为零。见 `analysis/fresh_vs_archives_v1/{compiler_scale_default_ablation,compact_scale_default_ablation}.json`。
 
 独立分支 `research/finance-uniform-contract` 为紧凑模型和直属教师明确关闭旧 FinQA 尺度回退。用实际分支代码逐项复放上述全部回执以及 384 份 TRAIN 校准请求，所有决策一致，门控阈值从原 TRAIN 回执重算并绑定到新编译器指纹。历史对照及正在跑的首批计时仍使用各自冻结的代码。见 `analysis/fresh_vs_archives_v1/{uniform_contract_parity,uniform_train_gate}.json`。
