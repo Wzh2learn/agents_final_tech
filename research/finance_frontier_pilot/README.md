@@ -555,7 +555,7 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 ### 对标提速与温控试跑
 
-四槽正式对标的 Windows 监听器按文件事件记录两库八臂成套题数，重连时只补记最新已验收进度，完成和异常退出才弹窗。GB10 独占推理，本机并行用成套回执做统计和论文图表。
+四槽正式对标的 [Windows 监听器](../../scripts/research/watch_finance_milestones.ps1)按文件事件记录两库八臂成套题数。重连时只补记最新已验收进度，预约退出才弹窗。恢复正式预约后，通过 `-BoundedAdmission -BoundedVersion 3 -OfficialLabel <预约标签>` 绑定现役预约。12 月 6 日 07:30 已连上恢复后的预约，读取 FinQA／TAT-QA 各 64 题。GB10 独占推理，本机并行用成套回执做统计和论文图表。
 
 12 月 6 日 02:58，TAT-QA 第二块验收。TAT-QA 64 题上，紧凑级联、Qwen→DeepSeek 和 DeepSeek→Qwen 分别为 56、57 和 58 道，三条路径均有完整计费。紧凑级联比 DeepSeek→Qwen 少用 29.1% tokens。八臂共同计费的 37 题上，三者均为 34 道。重新按七条基线与两库三类指标计算同时区间，TAT-QA 没有三项下界同时大于零的比较，墙时仅有两个独立计时块。复用同提示教师回执，统一门控与 Risk 在 68,994-token 上限下均为 56/64，分别实耗 67,767 和 68,994 tokens。见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_finqa64_tatqa64_drained_groups_event/` 的三轴表、`paired_three_axis_family.json`、`risk.json` 和 `delivery_bounds.json`。
 

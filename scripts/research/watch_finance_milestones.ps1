@@ -1,11 +1,15 @@
 # Run with Windows PowerShell 5.1 in the signed-in user's session.
 param(
     [switch]$BoundedAdmission,
-    [ValidateRange(1, 3)][int]$BoundedVersion = 1
+    [ValidateRange(1, 3)][int]$BoundedVersion = 1,
+    [ValidatePattern('\A[a-z][a-z0-9_]*\z')][string]$OfficialLabel
 )
 
 if ($PSBoundParameters.ContainsKey('BoundedVersion') -and -not $BoundedAdmission) {
     throw '-BoundedVersion requires -BoundedAdmission.'
+}
+if ($OfficialLabel -and (-not $BoundedAdmission -or $BoundedVersion -ne 3)) {
+    throw '-OfficialLabel requires bounded admission version 3.'
 }
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +17,8 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $logDir = Join-Path $env:LOCALAPPDATA 'JinRongResearch'
 $null = New-Item -ItemType Directory -Force -Path $logDir
 $suffix = if (-not $BoundedAdmission) { '' } elseif ($BoundedVersion -eq 1) { '-bounded' } else { "-bounded-v$BoundedVersion" }
+if ($OfficialLabel) { $suffix += "-$OfficialLabel" }
+$requiredJobs = if ($OfficialLabel) { 1 } else { 2 }
 $log = Join-Path $logDir "finance-milestones$suffix.log"
 $instance = [System.Threading.Mutex]::new($false, "Local\JinRongFinanceMilestones$suffix")
 if (-not $instance.WaitOne(0)) { $instance.Dispose(); exit 0 }
@@ -41,6 +47,9 @@ jobs = {
     "PILOT": root / "joint_timing_tatqa_k4_control_cool300_pilot_v1",
     "OFFICIAL": root / "official_after_verified_pilot_v1",
 }
+official_label = ""
+if official_label:
+    jobs = {"OFFICIAL": root.parent / official_label}
 prefixes = {}
 watch_prefixes = False
 if watch_prefixes:
@@ -94,6 +103,9 @@ if ($BoundedAdmission) {
     $remote = $remote.Replace('root / "official_after_verified_pilot_v1"', ('root.parent / "official_k4_bounded_thermal_v{0}"' -f $BoundedVersion))
     if ($BoundedVersion -eq 3) { $remote = $remote.Replace('watch_prefixes = False', 'watch_prefixes = True') }
 }
+if ($OfficialLabel) {
+    $remote = $remote.Replace('official_label = ""', ('official_label = "{0}"' -f $OfficialLabel))
+}
 
 $shown = [System.Collections.Generic.HashSet[string]]::new()
 $prefixesShown = @{ finqa = 0; tatqa = 0 }
@@ -105,7 +117,7 @@ if (Test-Path -LiteralPath $log) {
 }
 
 try {
-    while ($shown.Count -lt 2) {
+    while ($shown.Count -lt $requiredJobs) {
         $remote | & ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 `
             -o ServerAliveInterval=20 -o ServerAliveCountMax=3 jinrong-dev-campus python3 -u - |
             ForEach-Object {
@@ -119,14 +131,16 @@ try {
                     }
                 }
                 if ($_ -match '^(PILOT|OFFICIAL) (\d+)$' -and $shown.Add($Matches[1])) {
-                    $label = if ($Matches[1] -eq 'PILOT') { 'TAT-QA pilot' } else { 'FinQA / TAT-QA full benchmark' }
+                    $label = if ($Matches[1] -eq 'PILOT') { 'TAT-QA pilot' }
+                        elseif ($OfficialLabel) { 'FinQA / TAT-QA reservation' }
+                        else { 'FinQA / TAT-QA full benchmark' }
                     $code = $Matches[2]
                     Write-Receipt "$($Matches[1]) $code"
                     $message = if ($code -eq '0') { "GB10: $label completed." } else { "GB10: $label stopped (exit $code)." }
                     try { Show-Milestone $message } catch { Write-Receipt "TOAST_ERROR $($_.Exception.Message)" }
                 }
             }
-        if ($shown.Count -lt 2) {
+        if ($shown.Count -lt $requiredJobs) {
             Write-Receipt "RECONNECT ssh_exit=$LASTEXITCODE"
             Start-Sleep -Seconds 15
         }
