@@ -94,6 +94,8 @@
 
 冻结普通续训适配器和四采样选答，独立 TRAIN112 各以 0.60 和 0.30 实测 112 次本地请求。降至 0.30 时，FinQA／TAT-QA 正确数分别持平于 11/16、86/96（R0/H0）。正确候选覆盖从 12→11、89→87，四个候选一致且都错从 3→4、6→8。两档物理预填充均为 108,800 tokens，逻辑总用量为 118,644／118,464 tokens，校内调用为零。沿用 0.60。回执位于 `serving/compact_lower_temperature_train_pair_v1/`，判分复算见 GB10 `analysis/compare_sample_counts_v1/lower_temperature_train_pair_report.json` 和分支 `research/finance-fixed-update-serving`（`a82b2d5f`）。
 
+保持四个候选，从上述两档各取两个，复放 36 种固定索引组合。FinQA／TAT-QA 的平均正确候选覆盖为 11.50/16、87.56/96，均低于原档的 12、89。原档九道四次一致的错题在另一档也没有正确候选。停止混温扩展，优先验证能带来新算式的生成改动。零新增推理，见 GB10 `analysis/compare_sample_counts_v1/mixed_temperature_train112.json`。
+
 用普通续训的原生四采样回执检验提前停止。两条均可执行且终值及尺度相同就提前选答，否则保留原四采样。取原请求的前两条时，TRAIN128、Hard112、TRAIN194 可提前结束 106、99、169 道，候选数量分别少 41.4%、44.2%、43.6%，本地正确数从 99／97／136 变为 98／97／136。对六个两候选组合取平均，正确数为 98.33／96.67／135.17。历史记录尚无原生两采样或动态采样实测。该回放只估计候选数量与本地得分，实际生成、预填充和墙时需另测，正式接管仍用冻结四采样。见 GB10 `analysis/compare_sample_counts_v1/two_sample_budget_replay_train.json`。
 
 接入固定教师池后，两条一致就提前结束会漏掉 TRAIN128 原 25 次接管中的 6 次、Hard112 原 11 次中的 2 次，级联正确数分别从 103 降到 100、从 98 降到 97。用 TRAIN128 拟合最低输出 token 置信度门槛，使回放提前结束 92 题且保住 103 题正确。冻结门槛应用于独立 Hard112 时，可提前结束 95 题，保住 98 题正确和全部 11 次接管，理论上少生成 42.4% 的候选。后续若做原生测速，优先验证这条带置信度的规则。见 GB10 `analysis/compare_sample_counts_v1/` 下的 `two_sample_hidden_routing_train.json` 和 `two_sample_confidence_guard_train.json`。
