@@ -761,7 +761,8 @@ def test_cloud_aware_receipts_only_accept_cloud_waivers(timing):
 
 @pytest.mark.parametrize('fail_after_first_group', [False, True])
 @pytest.mark.parametrize('cloud_aware', [False, True])
-def test_bounded_arm_drains_between_thermal_checks(timing, question, monkeypatch, fail_after_first_group, cloud_aware):
+def test_bounded_arm_drains_between_thermal_checks(timing, question, monkeypatch, tmp_path,
+                                                  fail_after_first_group, cloud_aware):
     policy = 'deepseek-direct'
     rows = [({**question, 'id': str(index)}, (policy,)) for index in range(6)]
     finished, slots, guards = [], {}, []
@@ -772,6 +773,12 @@ def test_bounded_arm_drains_between_thermal_checks(timing, question, monkeypatch
         nonlocal clock
         assert args == ((policy,) if cloud_aware else ())
         guards.append(sorted(finished))
+        if len(guards) == 2:
+            before_next_admission = tmp_path / 'drained_groups' / '00000-deepseek-direct.json'
+            checkpoint = json.loads(before_next_admission.read_text(encoding='utf-8'))
+            assert checkpoint['shard_contract_sha256'] == 'frozen-run'
+            assert checkpoint['group_wall_seconds'] == 0
+            assert [route['id'] for route in checkpoint['routes']] == ['0', '1', '2', '3']
         clock += 301
         if len(guards) == 2 and fail_after_first_group:
             raise RuntimeError('thermal hold')
@@ -792,13 +799,18 @@ def test_bounded_arm_drains_between_thermal_checks(timing, question, monkeypatch
 
     monkeypatch.setattr(timing, 'monotonic', lambda: clock)
     monkeypatch.setattr(timing, 'grade_timed_route', lambda args, row, gold, item: item[0])
-    reports = list(timing.wave_reports(SimpleNamespace(), rows, {}, measure, 4, 0, steady_block=32,
-                                       thermal_check=guard, thermal_batch_rows=4, thermal_cloud_aware=cloud_aware))
+    monkeypatch.setattr(timing, 'reconcile_local_generation', lambda *_: {'status': 'matched'})
+    reports = list(timing.wave_reports(SimpleNamespace(compact_container=''), rows, {}, measure, 4, 0,
+                                       steady_block=32, thermal_check=guard, thermal_batch_rows=4,
+                                       thermal_cloud_aware=cloud_aware, transport_root=tmp_path,
+                                       shard_digest='frozen-run'))
     assert guards == [[], [0, 1, 2, 3]]
     assert len(reports) == 6
     batch = reports[0][0]['arm_batches'][policy]
     assert batch['thermal_wait_seconds'] == 602
     assert batch['wall_seconds'] == 0
+    saved_groups = sorted((tmp_path / 'drained_groups').glob('*.json'))
+    assert len(saved_groups) == (1 if fail_after_first_group else 2)
     if fail_after_first_group:
         assert set(slots) == set(range(4))
         assert all(not row['complete_pair'] and reason == 'thermal_guard' for row, reason in reports)

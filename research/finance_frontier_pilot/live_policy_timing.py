@@ -574,7 +574,35 @@ def steady_arm(pool, block, policy, measure, workers, campus_lock):
     return results
 
 
-def bounded_steady_arm(pool, block, policy, measure, workers, campus_lock, thermal_check, group_size):
+def write_drained_group(root, policy, offset, group, measurements, wall, thermal, shard_digest):
+    """Preserve completed route timings for diagnosis before the next thermal admission."""
+    directory = root / 'drained_groups'
+    directory.mkdir(mode=0o700, exist_ok=True)
+    target = directory / f'{offset:05d}-{policy}.json'
+    if target.exists():
+        raise ValueError('A drained group diagnostic cannot be overwritten')
+    temporary = target.with_suffix('.tmp')
+    payload = {
+        'schema': 'finance-drained-group-diagnostic-v1',
+        'shard_contract_sha256': shard_digest, 'policy': policy, 'case_offset': offset,
+        'group_wall_seconds': wall, 'thermal': thermal,
+        'routes': [
+            {'dataset': row['dataset'], 'id': row['id'], 'report': row['report'],
+             'record': record, 'selected': selected, 'projection': projection}
+            for index, (row, _) in enumerate(group)
+            for record, selected, projection in (measurements[index],)
+        ],
+    }
+    with temporary.open('x', encoding='utf-8') as stream:
+        json.dump(payload, stream, ensure_ascii=False, allow_nan=False)
+        stream.write('\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(target)
+
+
+def bounded_steady_arm(pool, block, policy, measure, workers, campus_lock, thermal_check, group_size,
+                       *, checkpoint=None):
     """Drain each group before checking whether the next group can start."""
     measured, groups = {}, []
     batch_wall, failed_wait = 0.0, 0.0
@@ -591,10 +619,13 @@ def bounded_steady_arm(pool, block, policy, measure, workers, campus_lock, therm
         groups.append({**guard_receipt, 'rows': len(group)})
         group_started = monotonic()
         results = steady_arm(pool, group, policy, measure, workers, campus_lock)
-        batch_wall += monotonic() - group_started
+        group_wall = monotonic() - group_started
+        batch_wall += group_wall
         measured.update((start + index, item) for index, item in results.items())
         if any(item[0]['status'] != 'complete' for item in results.values()):
             break
+        if checkpoint is not None and len(results) == len(group):
+            checkpoint(start, group, results, group_wall, groups[-1])
     boundary = {
         **({key: value for key, value in groups[0].items() if key != 'rows'} if groups else {}),
         'thermal_wait_seconds': sum(group['thermal_wait_seconds'] for group in groups) + failed_wait,
@@ -709,7 +740,7 @@ def reconcile_local_generation(container, root, block_records):
 
 
 def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=None, thermal_check=None,
-                 thermal_batch_rows=None, thermal_cloud_aware=False, transport_root=None):
+                 thermal_batch_rows=None, thermal_cloud_aware=False, transport_root=None, shard_digest=None):
     """Yield complete blocks in frozen order and preserve the entire failed block."""
     campus_lock = Lock()
     block_width = steady_block or workers
@@ -724,8 +755,18 @@ def wave_reports(args, cases, gold, measure, workers, offset, *, steady_block=No
             for policy in order:
                 if thermal_batch_rows is not None:
                     check_group = (lambda: thermal_check(policy)) if thermal_cloud_aware else thermal_check
+                    checkpoint = None
+                    if transport_root is not None and shard_digest is not None:
+                        def checkpoint(at, group, routes, wall, thermal):
+                            try:
+                                write_drained_group(transport_root, policy, offset + start + at,
+                                                    group, routes, wall, thermal, shard_digest)
+                            except OSError as error:
+                                print(f'Failed to retain diagnostic for {policy} group {offset + start + at}: '
+                                      f'{type(error).__name__}', file=sys.stderr)
                     measured, batch_wall, boundary = bounded_steady_arm(
-                        pool, block, policy, measure, workers, campus_lock, check_group, thermal_batch_rows)
+                        pool, block, policy, measure, workers, campus_lock, check_group, thermal_batch_rows,
+                        checkpoint=checkpoint)
                 else:
                     boundary = {}
                     if thermal_check is not None:
@@ -844,7 +885,8 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
 
     produced = (wave_reports(args, cases, gold, measure, workers, joint_offset, steady_block=steady_block,
                              thermal_check=thermal_check, thermal_batch_rows=thermal_batch_rows,
-                             thermal_cloud_aware=thermal_cloud_aware, transport_root=transport_root) if workers > 1
+                             thermal_cloud_aware=thermal_cloud_aware, transport_root=transport_root,
+                             shard_digest=run_digest) if workers > 1
                 else serial_reports(args, cases, gold, measure))
     with (root / 'outcomes.jsonl').open('x', encoding='utf-8') as stream:
         for report, stop in produced:
