@@ -1,6 +1,6 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
 <!-- Managed by agent: keep this file concise and move detail to its authority -->
-<!-- Last updated: 2026-11-06 | Last verified: 2026-11-06 (loading/search routing) -->
+<!-- Last updated: 2026-12-05 | Last verified: 2026-11-06 (loading/search routing) -->
 
 # Repository Guidelines
 
@@ -43,6 +43,13 @@ Full test runs may perform optional read-only health probes. GB10 results are au
 | `docs/` | Current docs, experiments, governance evidence, archive |
 
 Keep routes thin and reusable application logic under `src/`. Production parser and ingest logic lives in `src/biz/`; `scripts/m1_statement_parser.py` and `scripts/m1_rag_ingest.py` are compatibility CLIs only. Do not add production imports from `scripts/`.
+
+## Collaboration
+
+- Treat users and other agents with care and respect. Keep delegation, feedback, and review free of threats, humiliation, guilt, and invented performance pressure.
+- Share the purpose, relevant context, constraints, and a checkable outcome. When giving feedback, describe the observation, its impact, and the next useful step.
+- Welcome evidence-based disagreement. Report mistakes, uncertainty, and negative results plainly. Explain what evidence would change your judgment.
+- When work stalls, pursue the next informative and authorized step. Surface a genuine blocker with what you checked and what would unblock it. Use verified outcomes to judge progress.
 
 ## Workflow
 
