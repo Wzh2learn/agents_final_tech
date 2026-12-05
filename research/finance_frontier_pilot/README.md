@@ -122,7 +122,7 @@ FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采�
 
 复查两库官方 TRAIN，按题号、报告、表格和 FinQA 公司年份剔除已登记训练、开发与预留来源后，完全未用来源里没有符合上述条件的题对。冻结一份来源与已登记训练分离的开发面板，允许用过的开发表文，含 FinQA 25 对、TAT-QA 32 对。57 对中 53 对涉及至少两处绑定，42 对的两道题均未出现在已登记开发面板中。两题参考程序各自通过官方评分，互换后遍历合法尺度均失败。参考程序仅供评分。该面板用于比较两题都答对和正确候选覆盖，正式全量结果继续独立报告。见 GB10 `analysis/semantic_grounded_operand_holdout_v1/{prepare.py,development_panel/manifest.json}`。
 
-将原 174 组天然对照双向编码为 348 条短程序监督，694 处经核验的取数变化全部对齐到原生 tokenizer。候选臂逐处换入另一问的操作数，在相同生成前缀下比较候选数字，保留普通监督对完整程序和 EOS 的损失。两臂从现役普通续训权重起步，共用样本和顺序，各安排 87 次更新。CPU 确认控制损失及梯度一致，每微批只做一次前向。训练入口接入现有 GPU 独占与温控。开发评分入口用模拟回执核验了完整性，优先比较四采样下两题都答对和两题都有正确候选。真实训练与出分待 GPU 空窗。见 GB10 `training/semantic_natural_operand_contrast_run_v1/{trainer_check.json,train.py,score_development_pairs.py}`。
+将原 174 组天然对照双向编码为 348 条短程序监督，694 处经核验的取数变化全部对齐到原生 tokenizer。候选臂逐处换入另一问的操作数，在相同生成前缀下比较候选数字，保留普通监督对完整程序和 EOS 的损失。两臂从现役普通续训权重起步，共用样本和顺序，各安排 87 次更新。CPU 确认控制损失及梯度一致，每微批只做一次前向。训练和评测沿用 GPU 独占与温控。评测入口 `run_joint_compact_gb10.sh --natural-operand-adapter` 仅接收冻结开发面板及已完成的同源权重，已用模拟载体验证。主要指标为四采样下两题都答对、两题都有正确候选。真实训练与出分待 GPU 空窗。见 GB10 `training/semantic_natural_operand_contrast_run_v1/{trainer_check.json,train.py,score_development_pairs.py}`。
 
 再检查四次一致且遍历合法尺度和固定依赖结构替换都未修复的 11 道 TRAIN 题。TAT-QA 的 8 道中，6 道至少一个候选所缺的参考数值均能在公开表文中唯一定位，当前三条提示分别完整覆盖 3 道、部分覆盖 1 道、未覆盖 2 道。另有 1 道候选已经包含所需数值，用参考结构重组后保持原尺度即可通过，余下 1 道至少缺一个无法在表文中直接定位的参考数值。FinQA 的 3 道均至少缺一个无法直接定位的参考数值。此处只用参考式归因，数值与参考式仅在评分侧使用。零新增推理，见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/residual_graph_operand_train194_v1.{py,json}`。
 

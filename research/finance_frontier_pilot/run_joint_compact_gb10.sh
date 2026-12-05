@@ -15,6 +15,7 @@ original_train="$study/training/run"
 train="$original_train"
 plan_arm=
 semantic_arm=
+operand_arm=
 case ${1:-} in
     --hard-adapter)
         shift
@@ -32,14 +33,28 @@ case ${1:-} in
         shift 2
         train="$study/training/semantic_pair_extension_v1/$semantic_arm/run"
         ;;
+    --natural-operand-adapter)
+        operand_arm=${2:?control or operand_contrast}
+        [[ $operand_arm == control || $operand_arm == operand_contrast ]]
+        [[ $panel == "$study/analysis/semantic_grounded_operand_holdout_v1/development_panel" ]]
+        if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} || -z ${GB10_THERMAL_HOLD_FILE:-} ||
+                -e ${GB10_THERMAL_HOLD_FILE:-} || -L ${GB10_THERMAL_HOLD_FILE:-} ]]; then
+            echo 'Natural operand evaluation needs the existing thermal supervisor and a clear hold file.' >&2
+            exit 2
+        fi
+        shift 2
+        train="$study/training/semantic_natural_operand_contrast_run_v1/$operand_arm/run"
+        ;;
 esac
 restore_status="$train/restore_teacher/status"
 if [[ -n $plan_arm ]]; then
     restore_status="$study/training/planning_v1/restore_teacher/status"
 elif [[ -n $semantic_arm ]]; then
     restore_status="$study/training/semantic_pair_extension_v1/restore_teacher/status"
+elif [[ -n $operand_arm ]]; then
+    restore_status="$study/training/semantic_natural_operand_contrast_run_v1/restore_teacher/status"
 fi
-if [[ -n $plan_arm || -n $semantic_arm ]]; then
+if [[ -n $plan_arm || -n $semantic_arm || -n $operand_arm ]]; then
     for flag in "$@"; do
         if [[ $flag == --planned ]]; then
             echo 'The continuation adapter determines the prompt format.' >&2
@@ -143,7 +158,7 @@ for ((attempt=0; attempt<15; attempt++)); do
 done
 grep -Fxq 0 "$study/training/supervisor/exit"
 grep -Fxq ready "$restore_status"
-adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$semantic_arm" <<'PY'
+adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$semantic_arm" "$operand_arm" "$panel" <<'PY'
 from pathlib import Path
 import json
 import sys
@@ -151,7 +166,8 @@ from benchmark_actions import digest_file
 from compact_consensus import OPERAND_PLAN_INSTRUCTION
 
 original, train, model = map(Path, sys.argv[1:4])
-plan_arm, semantic_arm = sys.argv[4:6]
+plan_arm, semantic_arm, operand_arm = sys.argv[4:7]
+panel = Path(sys.argv[7])
 
 
 def adapter_from_receipt(directory, status, examples):
@@ -175,7 +191,36 @@ if Path(plan['model_path']).resolve() != model.resolve():
 adapter, original_artifacts = adapter_from_receipt(original, 'TRAINED_ODA_JOINT_COMPACT', 3000)
 if train != original:
     continuation = json.loads((train / 'PLAN.json').read_text())
-    if continuation['warm_adapter'] != original_artifacts or continuation['model_files'] != plan['model_files']:
+    if operand_arm:
+        experiment = train.parents[1]
+        warm = original.parent / 'semantic_joint_preference_run_v1/control/run'
+        warm_plan = json.loads((warm / 'PLAN.json').read_text())
+        warm_adapter, warm_artifacts = adapter_from_receipt(warm, 'TRAINED_ODA_JOINT_COMPACT_JOINT_PREFERENCE', 256)
+        encoding_path = experiment / 'ENCODING_PROTOCOL.json'
+        encoding = json.loads(encoding_path.read_text())
+        panel_path = panel / 'manifest.json'
+        panel_plan = json.loads(panel_path.read_text())
+        panel_files = panel_plan['panel_sha256']
+        result = json.loads((train / 'RESULT.json').read_text())
+        if (warm_plan['arm'] != 'control' or warm_plan['warm_adapter'] != original_artifacts
+                or warm_plan['model_files'] != plan['model_files']
+                or encoding['schema'] != 'finance-natural-operand-same-prefix-contrast-v1'
+                or encoding['model_files'] != plan['model_files']
+                or continuation['schema'] != 'finance-natural-operand-thermal-warm-v1'
+                or continuation['arm'] != operand_arm or continuation['planned'] is not False
+                or continuation['contrast_weight'] != (0.2 if operand_arm == 'operand_contrast' else 0.0)
+                or Path(continuation['warm_adapter_path']).resolve() != warm_adapter.resolve()
+                or continuation['warm_adapter'] != warm_artifacts
+                or continuation['encoding_protocol_sha256'] != digest_file(encoding_path)
+                or encoding['frozen_inputs'].get(str(panel_path)) != digest_file(panel_path)
+                or panel_plan['schema'] != 'finance-natural-operand-pairs-development-v1'
+                or set(panel_files) != {'public.jsonl', 'references.jsonl'}
+                or any(digest_file(panel / name) != digest for name, digest in panel_files.items())
+                or continuation['examples'] != 348 or continuation['optimizer_updates'] != 87
+                or result['arm'] != operand_arm or result['planned'] is not False
+                or result['optimizer_updates'] != 87):
+            raise ValueError('Natural operand continuation differs from the frozen development protocol')
+    elif continuation['warm_adapter'] != original_artifacts or continuation['model_files'] != plan['model_files']:
         raise ValueError('Continuation must inherit the exact joint adapter and pinned ODA base')
     if plan_arm:
         planned = plan_arm == 'planned'
@@ -195,6 +240,8 @@ if train != original:
                 or result['arm'] != semantic_arm or result['planned'] is not False):
             raise ValueError('Semantic pair arm, prompt format or matched training schedule differs')
         status = 'TRAINED_ODA_JOINT_COMPACT_SEMANTIC_PAIR'
+    elif operand_arm:
+        status = 'TRAINED_ODA_JOINT_COMPACT_NATURAL_OPERAND'
     else:
         if continuation['schema'] != 'oda-joint-compact-hard-v1':
             raise ValueError('Expected hard-example continuation')
