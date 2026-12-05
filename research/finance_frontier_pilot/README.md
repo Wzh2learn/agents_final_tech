@@ -136,6 +136,8 @@ FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采�
 
 在同一批题上，保留全部 573 个候选数字及表格坐标或段落位置，去掉重复的行名、表头和引文，只说明当前提示用到的坐标类型。用现役 ODA 分词器复算，FinQA／TAT-QA 每题平均额外输入由 121.53／100.01 降至 39.22／43.14 tokens，按 16-token 缓存块公式估计的四采样实际新增预填充分别为 38.38／44.25 tokens。FinQA 平均输入增量接近历史约 41 tokens／题的用量余量，整链用量还取决于输出和接管。原定两臂先验证证据能否提高得分，再比较简短位置提示能否保留增量。见 GB10 `analysis/compare_sample_counts_v1/public_operand_hint_pointer_token_cost_v1.json`。
 
+用冻结聊天模板和 ODA 分词器复算两库官方全部 1,865 道公开提示。仅去掉内层 JSON 分隔符的空格，四个公开字段逐题解析一致，FinQA／TAT-QA 分别少 48,645／24,683 个输入 tokens，平均 42.41／34.38 每题。将表格单独写为可往返的 CSV，平均分别省 45.09／33.59，和紧凑 JSON 接近。在 TRAIN194 同时用紧凑 JSON 和保留原数值及位置的短指针后，相对原始无证据提示仅多 10.94／24.97 tokens 每题。现役两臂仍用锁定表示。后续若要减少输入，优先验证只改 JSON 空格的版本。此次没有测生成、实际预填充和整链墙时。见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/{official_reversible_prompt_token_screen_v1,reversible_report_plus_pointer_train194_v1}.{py,json}`。
+
 若真实证据提示提高正确候选覆盖，后续可用等长中性占位检验增量是否来自证据内容。已用冻结聊天模板和 ODA 分词器核验 TRAIN194 的全部 194 题，逐题保持提示位置、列表条数及完整输入 token 数相等。占位词不含金融证据。候选材料见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/neutral_equal_token_hints_train194_v1.{json,metadata.json}`，原定在线试验继续用原提示和真实证据两臂。
 
 用普通续训的原生四采样回执检验提前停止。两条均可执行且终值及尺度相同就提前选答，否则保留原四采样。取原请求的前两条时，TRAIN128、Hard112、TRAIN194 可提前结束 106、99、169 道，候选数量分别少 41.4%、44.2%、43.6%，本地正确数从 99／97／136 变为 98／97／136。对六个两候选组合取平均，正确数为 98.33／96.67／135.17。历史记录尚无原生两采样或动态采样实测。该回放只估计候选数量与本地得分，实际生成、预填充和墙时需另测，正式接管仍用冻结四采样。见 GB10 `analysis/compare_sample_counts_v1/two_sample_budget_replay_train.json`。
