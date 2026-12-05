@@ -158,6 +158,8 @@ FinQA 剩余 23 条回执的补采监听已重新绑定现役 TRAIN194 交接。
 
 将原 174 组天然对照双向编码为 348 条短程序监督，694 处经核验的取数变化全部对齐到原生 tokenizer。候选臂逐处换入另一问的操作数，在相同生成前缀下比较候选数字，保留普通监督对完整程序和 EOS 的损失。两臂从现役普通续训权重起步，共用样本和顺序，各安排 87 次更新。CPU 确认控制损失及梯度一致，每微批只做一次前向。训练和评测沿用 GPU 独占与温控。评测入口 `run_joint_compact_gb10.sh --natural-operand-adapter` 仅接收冻结开发面板及已完成的同源权重，已用模拟载体验证。主要指标为四采样下两题都答对、两题都有正确候选。真实训练与出分待 GPU 空窗。见 GB10 `training/semantic_natural_operand_contrast_run_v1/{trainer_check.json,train.py,score_development_pairs.py}`。
 
+复算 174 组官方 TRAIN 同表对照，逐条核对训练编码位置，保持算子、依赖与尺度，枚举两问之间所有待换操作数的子集。308 个 FinQA 单处替换全部可执行且换遍合法尺度仍错，386 个 TAT-QA 单处替换中 384 个同样失败，另 2 个换错分母后仍通过原尺度评分。以另一问的整组数值为起点，FinQA 有 92/178 个方向、TAT-QA 有 162/170 个方向需至少恢复两处才通过。该结果来自人为交换的训练反例，用于解释配对指标。开发评测继续看两问能否都生成正确候选，冻结训练载体继续保留两个取数不同、得分等价的样本。见 GB10 `analysis/semantic_grounded_operand_holdout_v1/train_slot_factorial_v1.{py,json}`。
+
 对 TAT-QA 官方 718 题的旧全量回执按同样的规则事后配对。同表文、结构、常量和尺度一致，且交换参考程序后两题在五种尺度下均错，得到 56 对（91 道不同题、42 个报告），其中 53 对至少改两处操作数。归档本地选答有 46 对两题均正确，四候选中两题均有正确程序的有 49 对。完整复用另一问的绑定并答对另一问的错候选为 0。固定双模型独对且本地四候选全错的 33 道中，有 5 道进入这类配对。该筛查界定严格配对训练的直接诊断范围，后续用冻结 TRAIN 面板检验其生成收益。见 GB10 `analysis/confidence_official_replay_v1/tatqa_natural_question_binding_coverage_v1.{py,json}`。
 
 从已锁定的 4,000 题 TRAIN 数据验证中间结果引用反例。保留算子、字面操作数和尺度，只把一个引用改为另一个已计算结果，得到了 FinQA 50 个、TAT-QA 158 个来源的可执行负例，换遍合法尺度均错。在独立 TRAIN194 中，原四候选全错的 10 道 FinQA 与 38 道 TAT-QA 里，仅 5 道 TAT-QA 有可替换的中间结果；枚举一处和两处引用替换均未带来超出尺度修复的新增正确候选。保留样本供后续复用，把当前 GPU 实验留给证据取数。见 GB10 `analysis/compare_sample_counts_v1/intermediate_result_binding_train_v1.{py,json}` 和同名前缀的 `_pairs.jsonl`。
