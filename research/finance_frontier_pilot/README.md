@@ -419,6 +419,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 复核上述回执的教师调用计时，FinQA 上送 15/64 道，单次续做平均 78.23 秒，摊到总前缀为 18.33 秒每题。TAT-QA 上送 3/32 道，对应 5.17 秒每次、0.49 秒每题。Qwen4-35B-A3B 可作为本地接管候选，先固定 8B、候选、上送名单和执行评分，比较同题净救回、单题时间、每批实耗与成本。8B 和新模型共驻时核对内存与温控；若采用两阶段批处理，单列切模与等待，只用实测端到端时间评价部署。正式八臂对标沿用各法冻结权重。新模型部署由独立对话维护。[Qwen4 模型卡](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [单台 GB10 公开实测](https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark#nvfp4-on-vllm-mtp1)
 
+本地教师的小试已绑定 TRAIN 面板上的 36 道现行接管题（FinQA 14、TAT-QA 22）及其同提示 DeepSeek 原始回执。现行本地为 16/36，DeepSeek 接管后为 21/36（救回 9、错改 4），教师共用 75,001 tokens，逐请求 OpenCode 耗时中位数为 8.20 秒。候选模型只读取清单指向的公开题面，评分使用同一本地输出和执行合同。独立 Hard112 部分仅 11 道，其中 FinQA 2 道，本试用于决定是否扩大同题验证。新教师尚未调用。见 GB10 `analysis/train_full_teacher_v1/local_takeover_train36_frozen_v1.json`。
+
 12 月 5 日 05:52，FinQA 首块 32 题八臂验收。紧凑级联与 DeepSeek 直跑均答对 23 题，分别用 54,425／67,470 tokens，平均端到端墙时为 34.33／191.52 秒。墙时包含四槽运行中的等待，两路平均模型调用耗时之和分别为 24.13／75.16 秒。其余六臂最多答对 22 题。首块总采集 9 小时 20 分，分组温控等待约 3 小时 14 分，占 34.6%。两库同批三轴表和图见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_both32_pareto{.tsv,_paired.tsv,.pdf,.png}`，每库单块墙时只报告点估计。
 
 在两库同题同教师池的等用量上限下，FinQA 一致性门控／Risk 为 23／24，使用 52,731／54,099 tokens。TAT-QA 同为 31 题，使用 31,583／32,810 tokens。Risk 为已实测教师回执的复放，见 `analysis/joint_pareto_k4_bounded_v3/accepted_both32_risk.json`。
