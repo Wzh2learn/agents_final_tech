@@ -114,7 +114,24 @@ if [[ ${1:-} == --joint-timing && ${2:-} == --two-isolated-blocks ]]; then
         exit 2
     fi
 fi
-if [[ -n ${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
+if [[ -n ${FINANCE_PAIRED_LOOPBACK_PORT:-} ]]; then
+    port=$FINANCE_PAIRED_LOOPBACK_PORT
+    paired_hints=0
+    for flag in "$@"; do
+        case $flag in
+            --paired-operand-hints|--paired-operand-hints=*) paired_hints=1 ;;
+            --joint-timing|--live-teacher|--b|--b=*|--ba*)
+                echo 'Use the launcher-selected endpoint for paired operand hints.' >&2
+                exit 2
+                ;;
+        esac
+    done
+    if [[ -n ${FINANCE_TIMING_LOOPBACK_PORT:-} || ! $port =~ ^[1-9][0-9]{3,4}$ ]] ||
+            ((!paired_hints || port < 1024 || port > 65535 || port == 18157)); then
+        echo 'FINANCE_PAIRED_LOOPBACK_PORT requires paired operand hints and a distinct private port.' >&2
+        exit 2
+    fi
+elif [[ -n ${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
     port=$FINANCE_TIMING_LOOPBACK_PORT
     if [[ ( $preference_arm != control && ${#selected_inputs[@]} == 0 ) || ${1:-} != --joint-timing || ! $port =~ ^[1-9][0-9]{3,4}$ ||
             " ${*:2} " != *' --joint-workers 4 '* ]] ||
@@ -141,6 +158,8 @@ if [[ -n ${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
         test -s "$archive"
         joint_reference=(--joint-reference-profile "$archive")
     fi
+fi
+if [[ -n ${FINANCE_PAIRED_LOOPBACK_PORT:-}${FINANCE_TIMING_LOOPBACK_PORT:-} ]]; then
     "$python" -B - "$port" <<'PY_PORT_CHECK'
 import socket
 import sys
