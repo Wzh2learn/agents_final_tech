@@ -94,6 +94,8 @@
 
 将 TAT-QA 两路均限制在 760,927 个实付 tokens，先扣除全量本地生成成本，再沿各自冻结的风险排序取能支付的最长接管前缀。单答接管 92 次，答对 625 道。四采样接管 53 次，答对 616 道，用量 760,129 tokens，下一次已超出上限。单答相对四采样为 R12/H3，报告簇配对 95% 区间为 [+0.14, +2.51] pp。单答本地少用 57,304 tokens，给教师接管留下更多预算。另固定每库都接管 92 次时，单答为 625 道，四采样为 622 道，区间跨零。见 GB10 `analysis/confidence_official_replay_v1/fresh_single_tatqa_equal_total_tokens_v1.{py,json}`。
 
+FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采窗口结束后释放校内网关。按原 3,000 题适配器及两库合计 346 次接管的固定名单，即使剩余 23 道都答对，FinQA 单答也至多为 865/1,147，四采样为 867/1,147。此上界只限定 FinQA 的准确率点估计，确切分数和用量待补齐。见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/summary.json`。
+
 使用同一 TRAIN 阈值，低置信单答再追加四采样，两道门控都触发才调用教师。相对固定单答门控，FinQA 为 852→849，TAT-QA 为 621→622，教师调用分别由 245→177 和 90→69。按两次独立本地请求的记录量计费，总 tokens 反而增加 10.0% 和 8.2%。未验证跨请求缓存，暂不部署二次本地生成。见 GB10 `analysis/confidence_official_replay_v1/greedy_then_consensus_v1.{py,json}`。
 
 用当前普通续训适配器的同一批四候选，比较置信度重排、严格多数后取首个可执行、严格多数后用置信度补位。来源隔离的 TRAIN128、Hard112、TRAIN194 三个面板，本地严格正确数依次为 99／96／98、97／94／96、136／135／136。相对置信度重排，锁定严格多数改变 13 道选答，均为 3/4 多数，救回 0 道、错改 2 道。固定原门控与同一批教师回执，前两个面板的三种策略分别均得 103 和 98。教师调用 25／11 次、用量 52,151／22,850 tokens 相同。保留现行选答。见 GB10 `analysis/train_vote_priority_v1/{protocol.json,RESULT.json}`。
@@ -442,6 +444,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 在相同官方题号的校内直跑归档中复查 4,096 输出上限。FinQA 上，Qwen 与 DeepSeek 分别有 137/1,147、36/1,147 道触及上限且没有可见正文，两模型的输出 token 中位数为 1,338 和 375。TAT-QA 对应为 73/718、11/718 道，中位数为 1,070 和 290。TAT-QA 有 32 道 Qwen 因上限未交付正文而 DeepSeek 严格执行正确，也有 1 道反向例子。这是旧直跑提示的交付记录。用现役接管提示更换教师的试验单独计量。零新增调用复算见 GB10 `analysis/train_full_teacher_v1/campus_archived_delivery_at4096_v1.{py,json}`。
 
 现役提示的校内 Qwen 残差对照选取 8 道 TAT-QA TRAIN 题。旧 DeepSeek 接管后全错，其中本地原先正确 4 道。重放相同 system、user、温度和 4,096 输出上限，只换模型 ID。8 道均按长度结束，网关记载的 32,768 个输出 tokens 全是推理，未交付可执行答案。最终 4/8 全来自原本地答复，0 道新增恢复。8 次请求用 42,003 tokens，网关往返时长中位数 50.56 秒，旧 DeepSeek 同题回执为 4.39 秒。早先 35 秒试跑的 1 次用量未知，台账另按 262,144 tokens 保守预留。结论限定在此残差面板和输出上限。见 GB10 `analysis/train_full_teacher_v1/campus_qwen_tatqa_residual_90s_v2/`。
+
+历史 346 次 DeepSeek 接管中，网关计时占 OpenCode 累计调用耗时的 92.95%。近期补采出现另一类长尾：前 6 条 FinQA 回执从转发器完成响应到 OpenCode 写出调用回执的中位差为 68.21 秒，6 条均超过 60 秒；前 6 条 TAT-QA 有 2 条超过 60 秒。12 条 SSE 均有结束标记。固定快慢两条 TAT-QA 回执，在相同 OpenCode 版本上分别以关闭连接和显式内容长度离线复放，四次都恢复相同结果，发完 SSE 后 0.22 秒内返回。单独改变 HTTP 分帧未复现延迟；回环复放未保留原始分块节奏和校内链路。计时见 GB10 `analysis/fresh_vs_archives_v1/selected_teacher_timing_decomposition_v1.json` 和 `analysis/confidence_official_replay_v1/{recent_teacher_end_to_call_receipt_v1.json,opencode_sse_completion_replay_v1/result.json}`。
 
 用已部署 Qwen4 权重自带的分词器和聊天模板离线核对 36 条真实接管输入。长度中位 1,276、最长 2,068 tokens，计入约定的 4,096 输出上限后最长为 6,164 tokens，32K 配置可覆盖试测。GB10 合成负载中，512-token 输出的单路 MTP=2 为 58.93–63.07 tokens/s，MTP=1 为 51.26–56.28；512 输入、8 路各生成 128 时，MTP=1 聚合吞吐为 214.44、MTP=2 为 184.76 tokens/s。这些速度用于选择待测配置。金融题的输出长度、评分及整批墙时由同题试测单独记录。见 GB10 `gb10_qwen4_35b_a3b_20261205/runs/base32_mtp{1,2}/` 的原始测速回执。
 
