@@ -421,6 +421,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 本地教师的小试已绑定 TRAIN 面板上的 36 道现行接管题（FinQA 14、TAT-QA 22）及其同提示 DeepSeek 原始回执。现行本地为 16/36，DeepSeek 接管后为 21/36（救回 9、错改 4），教师共用 75,001 tokens，逐请求 OpenCode 耗时中位数为 8.20 秒。直接重放入口保留原消息及采样参数，评分使用同一本地输出和执行合同，计时与旧教师的模型服务耗时配对。独立 Hard112 部分仅 11 道，其中 FinQA 2 道，本试用于决定是否扩大同题验证。入口已通过离线回执核验及模拟传输检查，新教师尚未调用。见 GB10 `analysis/train_full_teacher_v1/{local_takeover_train36_frozen_v1.json,replay_local_takeover_train36_v1.py}`。
 
+用已部署 Qwen4 权重自带的分词器和聊天模板离线核对 36 条真实接管输入。长度中位 1,276、最长 2,068 tokens，计入约定的 4,096 输出上限后最长为 6,164 tokens，32K 配置可覆盖试测。GB10 合成负载中，512-token 输出的单路 MTP=2 为 58.93–63.07 tokens/s，MTP=1 为 51.26–56.28；512 输入、8 路各生成 128 时，MTP=1 聚合吞吐为 214.44、MTP=2 为 184.76 tokens/s。这些速度用于选择待测配置。金融题的输出长度、评分及整批墙时由同题试测单独记录。见 GB10 `gb10_qwen4_35b_a3b_20261205/runs/base32_mtp{1,2}/` 的原始测速回执。
+
 12 月 5 日 05:52，FinQA 首块 32 题八臂验收。紧凑级联与 DeepSeek 直跑均答对 23 题，分别用 54,425／67,470 tokens，平均端到端墙时为 34.33／191.52 秒。墙时包含四槽运行中的等待，两路平均模型调用耗时之和分别为 24.13／75.16 秒。其余六臂最多答对 22 题。首块总采集 9 小时 20 分，分组温控等待约 3 小时 14 分，占 34.6%。两库同批三轴表和图见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_both32_pareto{.tsv,_paired.tsv,.pdf,.png}`，每库单块墙时只报告点估计。
 
 在两库同题同教师池的等用量上限下，FinQA 一致性门控／Risk 为 23／24，使用 52,731／54,099 tokens。TAT-QA 同为 31 题，使用 31,583／32,810 tokens。Risk 为已实测教师回执的复放，见 `analysis/joint_pareto_k4_bounded_v3/accepted_both32_risk.json`。
