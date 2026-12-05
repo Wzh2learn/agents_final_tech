@@ -164,6 +164,8 @@ FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采�
 
 重放这批短规划回执中的终值依赖图，去掉终值未使用的步骤。6 道超出尺度修复的新覆盖里，4 道有同运算依赖图但带符号操作数不同的原候选，另 2 道无法把变化单独归到一个因素。7 道新增覆盖中仅 1 道的所有正确候选都比任一原执行候选有更多活跃步骤。下一批优先测取数改善，并独立核对同值对应的表文来源。见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/planning_active_program_mechanism_v1.{py,json}`。
 
+在相同 Hard98 回执上套用现行冻结门控做诊断。短规划的本地选答从 51→54，覆盖从 58→63，逐题报告簇配对 95% 区间分别为 [−3.06, 9.18] 和 [−1.02, 11.22] pp。拟接管从 22→32，12 道新增接管、2 道取消接管；本地多用 8,381 tokens。若两条路径调用时共享相同未加提示的教师答复及现行采纳规则，未知教师结果下的全板得分差可在 −6 到 +13 题之间。TRAIN194 评分发布后，GB10 的一次性监听自动复算四组接管变化、各项本地计量和这类得分差范围。该派生分析复用冻结门控并先核验服务指纹。见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/{paired_hint_gate_cost_v1.py,archived_planning_gate_cost_hard98_v1.json}` 及交接目录 `probe_gate_cost.json`。
+
 在同一批题上，保留全部 573 个候选数字及表格坐标或段落位置，去掉重复的行名、表头和引文，只说明当前提示用到的坐标类型。用现役 ODA 分词器复算，FinQA／TAT-QA 每题平均额外输入由 121.53／100.01 降至 39.22／43.14 tokens，按 16-token 缓存块公式估计的四采样实际新增预填充分别为 38.38／44.25 tokens。FinQA 平均输入增量接近历史约 41 tokens／题的用量余量，整链用量还取决于输出和接管。原定两臂先验证证据能否提高得分，再比较简短位置提示能否保留增量。见 GB10 `analysis/compare_sample_counts_v1/public_operand_hint_pointer_token_cost_v1.json`。
 
 用冻结聊天模板和 ODA 分词器复算两库官方全部 1,865 道公开提示。仅去掉内层 JSON 分隔符的空格，四个公开字段逐题解析一致，FinQA／TAT-QA 分别少 48,645／24,683 个输入 tokens，平均 42.41／34.38 每题。将表格单独写为可往返的 CSV，平均分别省 45.09／33.59，和紧凑 JSON 接近。在 TRAIN194 同时用紧凑 JSON 和保留原数值及位置的短指针后，相对原始无证据提示仅多 10.94／24.97 tokens 每题。现役两臂仍用锁定表示。后续若要减少输入，优先验证只改 JSON 空格的版本。此次没有测生成、实际预填充和整链墙时。见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/{official_reversible_prompt_token_screen_v1,reversible_report_plus_pointer_train194_v1}.{py,json}`。
