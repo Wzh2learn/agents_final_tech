@@ -60,6 +60,29 @@ class CompactConsensusTest(unittest.TestCase):
                          {'strict_executable': True, 'first_sample_strict_executable': False,
                           'correct_by_index': [False, True, True, True]})
 
+    def test_coordinate_reply_shares_literal_execution_votes(self):
+        response = {'choices': [choice(0, 'r1c1'), choice(1, 12),
+                                choice(2, 'r1c1'), choice(3, 'r7c1')]}
+        decision = compact.evaluate_choices(ROW, response, 4, coordinate_operands=True)
+        self.assertEqual(decision['vote_support'], 3)
+        self.assertEqual(decision['samples'][0]['coordinate_operands'], 1)
+        self.assertEqual(decision['samples'][3]['stage'], 'invalid_coordinate')
+        self.assertEqual(compact.evaluate_choices(ROW, response, 4)['vote_support'], 1)
+
+    def test_coordinate_target_retains_ambiguous_numeric_literal(self):
+        from coordinate_operands import encode_target
+
+        target = 'Final program: add(12, const_0)\nFinal scale: none'
+        encoded, slots = encode_target(ROW, target)
+        self.assertEqual(slots, 1)
+        self.assertIn('r1c1', encoded)
+        duplicate = {**ROW, 'table': [*ROW['table'], ['Other', '12']]}
+        self.assertEqual(encode_target(duplicate, target), (target, 0))
+        ambiguous_cell = {**ROW, 'table': [['Metric', '2020'], ['Sales', '12 / 9']]}
+        response = {'choices': [choice(0, 'r1c1')]}
+        self.assertEqual(compact.evaluate_choices(ambiguous_cell, response, 1,
+                                                  coordinate_operands=True)['executed_n'], 0)
+
     def test_scale_and_incomplete_samples_do_not_create_spurious_consensus(self):
         row = {**ROW, 'dataset': 'tatqa'}
         choices = [choice(0, 9), choice(1, 12, scale='percent'), choice(2, '0.12'), choice(3, 12, scale='percent', finish='length')]

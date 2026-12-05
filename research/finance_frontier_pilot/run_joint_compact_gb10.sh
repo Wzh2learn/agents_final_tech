@@ -16,6 +16,8 @@ train="$original_train"
 plan_arm=
 semantic_arm=
 operand_arm=
+coordinate_arm=
+port=18157
 prefill_request_control=0
 case ${1:-} in
     --hard-adapter)
@@ -46,6 +48,24 @@ case ${1:-} in
         shift 2
         train="$study/training/semantic_natural_operand_contrast_run_v1/$operand_arm/run"
         ;;
+    --coordinate-adapter)
+        coordinate_arm=${2:?numeric or coordinate}
+        [[ $coordinate_arm == numeric || $coordinate_arm == coordinate ]]
+        [[ $panel == "$study/analysis/semantic_pair_extension_v1/panel" ]]
+        if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} || -z ${GB10_THERMAL_HOLD_FILE:-} ||
+                -e ${GB10_THERMAL_HOLD_FILE:-} || -L ${GB10_THERMAL_HOLD_FILE:-} ]]; then
+            echo 'Coordinate evaluation requires the existing thermal supervisor and a clear hold file.' >&2
+            exit 2
+        fi
+        port=${FINANCE_COORDINATE_LOOPBACK_PORT:?select an isolated loopback port}
+        if [[ ! $port =~ ^[1-9][0-9]{3,4}$ ]] || ((port > 65535 || port == 18157 || port == 8006)); then
+            echo 'Invalid isolated port for coordinate evaluation.' >&2
+            exit 2
+        fi
+        driver=$(cd "$(dirname "$0")" && pwd -P)
+        shift 2
+        train="$study/training/coordinate_operands_v1/paired384/fit/$coordinate_arm/run"
+        ;;
     --prefill-request-control)
         shift
         [[ $# == 0 && $panel == "$study/analysis/semantic_pair_extension_v1/panel" ]]
@@ -64,8 +84,10 @@ elif [[ -n $semantic_arm ]]; then
     restore_status="$study/training/semantic_pair_extension_v1/restore_teacher/status"
 elif [[ -n $operand_arm ]]; then
     restore_status="$study/training/semantic_natural_operand_contrast_run_v1/restore_teacher/status"
+elif [[ -n $coordinate_arm ]]; then
+    restore_status="$study/training/coordinate_operands_v1/restore_teacher/status"
 fi
-if [[ -n $plan_arm || -n $semantic_arm || -n $operand_arm ]]; then
+if [[ -n $plan_arm || -n $semantic_arm || -n $operand_arm || -n $coordinate_arm ]]; then
     for flag in "$@"; do
         if [[ $flag == --planned ]]; then
             echo 'The continuation adapter determines the prompt format.' >&2
@@ -86,8 +108,8 @@ metric="$HOME/wzh/research_evidence/agent_learning_20261030/tools/tatqa/870accc4
 out="$study/serving/$label"
 image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
 alias=oda-compact-joint
-base=http://127.0.0.1:18157/v1
-export PYTHONPATH="$driver:$repo:$repo/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+base="http://127.0.0.1:$port/v1"
+export PYTHONPATH="$driver:$repo/research/finance_frontier_pilot:$repo:$repo/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 joint_timing_batches() (
     local mode=$1
@@ -169,7 +191,7 @@ for ((attempt=0; attempt<15; attempt++)); do
 done
 grep -Fxq 0 "$study/training/supervisor/exit"
 grep -Fxq ready "$restore_status"
-adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$semantic_arm" "$operand_arm" "$panel" <<'PY'
+adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$semantic_arm" "$operand_arm" "$panel" "$coordinate_arm" <<'PY'
 from pathlib import Path
 import json
 import sys
@@ -179,6 +201,7 @@ from compact_consensus import OPERAND_PLAN_INSTRUCTION
 original, train, model = map(Path, sys.argv[1:4])
 plan_arm, semantic_arm, operand_arm = sys.argv[4:7]
 panel = Path(sys.argv[7])
+coordinate_arm = sys.argv[8]
 
 
 def adapter_from_receipt(directory, status, examples):
@@ -253,6 +276,15 @@ if train != original:
         status = 'TRAINED_ODA_JOINT_COMPACT_SEMANTIC_PAIR'
     elif operand_arm:
         status = 'TRAINED_ODA_JOINT_COMPACT_NATURAL_OPERAND'
+    elif coordinate_arm:
+        ready = json.loads((train.parents[1] / 'READY.json').read_text())
+        result = json.loads((train / 'RESULT.json').read_text())
+        if (continuation['arm'] != coordinate_arm or continuation['planned'] is not False
+                or continuation['examples'] != 384 or continuation['optimizer_updates'] != 96
+                or ready['plans'][coordinate_arm] != digest_file(train / 'PLAN.json')
+                or result['arm'] != coordinate_arm or result['optimizer_updates'] != 96):
+            raise ValueError('Coordinate arm or matched training schedule differs')
+        status = 'TRAINED_ODA_JOINT_COMPACT_COORDINATE_OPERANDS'
     else:
         if continuation['schema'] != 'oda-joint-compact-hard-v1':
             raise ValueError('Expected hard-example continuation')
@@ -263,6 +295,15 @@ PY
 )
 
 lock="$HOME/wzh/.gpu_lock"
+if [[ -n $coordinate_arm ]]; then
+    "$python" -B - "$port" <<'PY'
+import socket
+import sys
+
+with socket.socket() as probe:
+    probe.bind(('127.0.0.1', int(sys.argv[1])))
+PY
+fi
 guard=$(lslocks -rn -o PID,PATH | awk -v lock="$lock" '$2==lock{print $1}')
 [[ $guard =~ ^[1-9][0-9]+$ && $(readlink -f "/proc/$guard/cwd") = "$repo" ]]
 mapfile -d '' -t guard_command <"/proc/$guard/cmdline"
@@ -337,7 +378,7 @@ launched=1
 cid=$(docker run -d --name "$compact_name" --pull never --network host --ipc host \
     --device nvidia.com/gpu=all -v "$model:/models/oda:ro" -v "$adapter:/adapters/joint:ro" \
     -v "$HOME/wzh/vllm_cache:/root/.cache/vllm" -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
-    "$image" vllm serve /models/oda --host 127.0.0.1 --port 18157 --served-model-name oda-fin-rl-8b \
+    "$image" vllm serve /models/oda --host 127.0.0.1 --port "$port" --served-model-name oda-fin-rl-8b \
     --dtype bfloat16 --gpu-memory-utilization 0.23 --kv-cache-memory 5368709120 --max-model-len 16384 \
     --max-num-seqs 12 --max-num-batched-tokens 12288 --enable-prefix-caching --enforce-eager --reasoning-parser qwen3 \
     --enable-lora --max-lora-rank 8 --lora-dtype bfloat16 --max-loras 1 --max-cpu-loras 1 \
@@ -396,6 +437,7 @@ elif ((prefill_request_control)); then
         --metric-dir "$metric" >"$out/eval.log" 2>&1
 else
     if [[ $plan_arm == planned ]]; then set -- --planned "$@"; fi
+    if [[ -n $coordinate_arm ]]; then set -- --coordinate-operands "$@"; fi
     "$python" -B -u "$driver/compact_consensus.py" --panel "$panel" --output "$out/measurements" \
         --base "$base" --model "$alias" --serving-profile "$out/serving_profile.json" \
         --metric-dir "$metric" --measure-exclusive-engine "$@" >"$out/eval.log" 2>&1

@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from benchmark_actions import digest_file, freeze, read_panel
+from coordinate_operands import coordinate_prompt, decode_reply
 from run_pilot import FINAL_DSL, PUBLIC_FIELDS, local_endpoint
 from scoring import SCALE_FACTORS, _metric_type, finqa, public_execution, score
 from table_scope_replay import representation
@@ -146,7 +147,7 @@ def vote_key(answer, scale):
     return (round(value, 4), scale) if math.isfinite(value) else None
 
 
-def evaluate_choices(row, response, n):
+def evaluate_choices(row, response, n, *, coordinate_operands=False):
     """Execute each completed sample and select a program without a reference."""
     choices = response.get('choices')
     if (not isinstance(choices, list) or len(choices) != n
@@ -169,6 +170,12 @@ def evaluate_choices(row, response, n):
                 or not isinstance(reply, str) or not reply.strip()):
             sample['status'] = 'not_delivered'
             continue
+        if coordinate_operands:
+            reply, count = decode_reply(public, reply)
+            if reply is None:
+                sample.update(status='unexecutable', stage='invalid_coordinate')
+                continue
+            sample['coordinate_operands'] = count
         projected, program, stage, _cells = representation(public, reply, stopped=True)
         execution = public_execution(projected, program)
         sample.update(stage=stage, submission=program, execution=execution, status='unexecutable')
@@ -194,10 +201,14 @@ def evaluate_choices(row, response, n):
 
 
 def call_compact(row, *, base, model, n, max_tokens, temperature, seed, timeout=120,
-                 logprobs=True, cache_salt=None, measure_engine=False, planned=False):
+                 logprobs=True, cache_salt=None, measure_engine=False, planned=False,
+                 coordinate_operands=False):
     """Run one native request. Engine measurement requires an exclusive serial server."""
     base = local_endpoint(base)
-    request = compact_request(compact_prompt(row, planned=planned), model, n=n, max_tokens=max_tokens,
+    prompt = compact_prompt(row, planned=planned)
+    if coordinate_operands:
+        prompt = coordinate_prompt(prompt)
+    request = compact_request(prompt, model, n=n, max_tokens=max_tokens,
                               temperature=temperature, seed=seed, logprobs=logprobs, cache_salt=cache_salt)
     metrics_url = base.removesuffix('/v1') + '/metrics'
     before = None
@@ -215,7 +226,7 @@ def call_compact(row, *, base, model, n, max_tokens, temperature, seed, timeout=
     if not isinstance(response, dict) or response.get('model') != model:
         raise ValueError('vLLM response model differs from the pinned request')
     usage = api_usage(response)
-    decision = evaluate_choices(row, response, n)
+    decision = evaluate_choices(row, response, n, coordinate_operands=coordinate_operands)
     route_wall = perf_counter() - started
     engine = None
     if before is not None:
@@ -283,6 +294,8 @@ def main():
     parser.add_argument('--seed', default=20261127, type=int)
     parser.add_argument('--timeout', default=120, type=float)
     parser.add_argument('--planned', action='store_true')
+    parser.add_argument('--coordinate-operands', action='store_true', default=argparse.SUPPRESS,
+                        help='Accept r<row>c<column> arithmetic operands in a matched pilot')
     parser.add_argument('--without-logprobs', action='store_true')
     parser.add_argument('--measure-exclusive-engine', action='store_true')
     parser.add_argument('--shared-request-cache', action='store_true',
@@ -290,6 +303,9 @@ def main():
     parser.add_argument('--workers', type=int, default=1,
                         help='Parallel collection with aggregate engine counters for each n')
     args = parser.parse_args()
+    coordinate_mode = getattr(args, 'coordinate_operands', False)
+    if coordinate_mode and args.planned:
+        parser.error('--coordinate-operands requires the compact, unplanned prompt')
     public, gold, identity = read_panel(args.panel, args.dataset)
     if len(args.n) != len(set(args.n)):
         parser.error('duplicate n values')
@@ -311,6 +327,8 @@ def main():
         'scorer_sha256': digest_file(Path(__file__).with_name('scoring.py')),
         'runner_sha256': digest_file(Path(__file__)), 'panel_sha256': identity, 'run_salt': run_salt,
         'serving_profile_sha256': digest_file(args.serving_profile),
+        **({'coordinate_decoder_sha256': digest_file(Path(__file__).with_name('coordinate_operands.py'))}
+           if coordinate_mode else {}),
     })
     def collect(job):
         case_number, row, n = job
@@ -320,7 +338,8 @@ def main():
         case = call_compact(row, base=args.base, model=args.model, n=n, max_tokens=args.max_tokens,
                             temperature=temperature, seed=args.seed + case_number * 8, timeout=args.timeout,
                             logprobs=not args.without_logprobs, cache_salt=salt,
-                            measure_engine=args.measure_exclusive_engine and args.workers == 1, planned=args.planned)
+                            measure_engine=args.measure_exclusive_engine and args.workers == 1, planned=args.planned,
+                            coordinate_operands=coordinate_mode)
         case.update(id=row['id'], dataset=row['dataset'], n=n, report=row['report'],
                     score=grade_choices(row, case['decision'], gold[key], args.metric_dir))
         return case
