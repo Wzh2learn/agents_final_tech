@@ -1,4 +1,4 @@
-"""Time fresh Compact-to-DeepSeek and DeepSeek-only routes on shared official panels."""
+"""Time fresh compact-model routing policies on shared official panels."""
 
 import argparse
 from contextlib import closing
@@ -24,6 +24,7 @@ from table_scope_replay import representation
 
 
 POLICIES = ('compact-teacher', 'deepseek-direct')
+GATE_POLICIES = ('compact-teacher', 'compact-risk')
 PRIVATE = (Path.home() / 'wzh/research_evidence').resolve()
 
 
@@ -51,8 +52,20 @@ def gate_profile(policy, serving, serving_digest, n, rate):
     return profile
 
 
+def calibrated_confidence_cutoff(report, gate_digest):
+    cutoff = report.get('risk_cutoff')
+    if (report.get('agreement_gate_sha256') != gate_digest
+            or report.get('risk_key') != ['executable', 'same reference minimum generated-token log probability']
+            or not isinstance(cutoff, list) or len(cutoff) != 2
+            or type(cutoff[0]) is not int or cutoff[0] not in (0, 1)
+            or type(cutoff[1]) not in (int, float) or not isfinite(cutoff[1]) or cutoff[1] > 0):
+        raise ValueError('Expected the confidence cutoff calibrated for this agreement gate')
+    return tuple(cutoff)
+
+
 def official_cases(args, public, gold, panel):
     cases, manifests = [], {}
+    policies = GATE_POLICIES if args.confidence_cutoff is not None else POLICIES
     for dataset in args.datasets:
         rows = [row for row in public if row['dataset'] == dataset]
         validate_official_panel(args.benchmark, dataset, rows, gold)
@@ -67,7 +80,7 @@ def official_cases(args, public, gold, panel):
                 raise ValueError(f'{dataset} historical timing membership differs from the deterministic sample')
             manifests[dataset] = digest_file(archive)
             rows = [row for row, _ in sampled]
-        cases.extend((row, POLICIES if index % 2 == 0 else POLICIES[::-1]) for index, row in enumerate(rows))
+        cases.extend((row, policies if index % 2 == 0 else policies[::-1]) for index, row in enumerate(rows))
     return cases, manifests
 
 
@@ -104,11 +117,20 @@ def timed_arm(args, policy, profile, row, arm, root, index, run_salt, teacher_ca
     local, remote, local_risk = None, None, None
     calls = []
     teacher_path = None
-    if arm == 'compact-teacher':
-        salt = sha256(f'{run_salt}:{index}'.encode()).hexdigest()
+    cutoff = getattr(args, 'confidence_cutoff', None)
+    policies = GATE_POLICIES if cutoff is not None else POLICIES
+    if arm not in policies:
+        raise ValueError(f'Unexpected arm for this timing mode: {arm}')
+    if arm in GATE_POLICIES:
+        salt_key = f'{run_salt}:{index}:{arm}' if cutoff is not None else f'{run_salt}:{index}'
+        salt = sha256(salt_key.encode()).hexdigest()
         local = local_call(args, profile, row, args.seed + (index if seed_index is None else seed_index) * 8, salt)
         local_risk = risk(local)
-        dispatch = route_case(local, policy, args.rate)
+        if arm == 'compact-risk':
+            executable, _, confidence = local_risk
+            dispatch = (executable, confidence) <= cutoff
+        else:
+            dispatch = route_case(local, policy, args.rate)
         selected, projection = local_selection(row, local, rerank=getattr(args, 'confidence_rerank', False))
         calls.append({'usage': school.measured_usage(local['response']['usage']) if local['usage'] else None,
                       'elapsed_seconds': local['model_wall_seconds']})
@@ -146,7 +168,8 @@ def collect(args, root, policy, profile, cases, gold, budget, key, teacher_profi
                                          profile=teacher_profile, gateway=gateway)
 
     opening_index = len(budget.rows)
-    records = {dataset: {policy: [] for policy in POLICIES} for dataset in args.datasets}
+    policies = GATE_POLICIES if args.confidence_cutoff is not None else POLICIES
+    records = {dataset: {name: [] for name in policies} for dataset in args.datasets}
     reports = {dataset: {} for dataset in args.datasets}
     stopped = False
     with (root / 'outcomes.jsonl').open('x', encoding='utf-8') as stream:
@@ -195,7 +218,7 @@ def collect(args, root, policy, profile, cases, gold, budget, key, teacher_profi
                 'teacher_posts': sum(row['teacher_posts'] for row in rows),
             }
         if reports[dataset]:
-            metrics[dataset]['paired_wall'] = paired_online_wall(arms, reports[dataset], proposed=POLICIES[0])
+            metrics[dataset]['paired_wall'] = paired_online_wall(arms, reports[dataset], proposed=policies[0])
     posts, tokens = school.charged(budget.rows[opening_index:])
     freeze(root / 'collection.json', {'planned_pairs': len(cases), 'completed_pairs': sum(map(len, reports.values())),
                                       'stop_reason': 'gateway_budget' if stopped else None,
@@ -338,6 +361,9 @@ def main():
     mode.add_argument('--live', action='store_true', help='Measure fresh compact and teacher paths (default)')
     mode.add_argument('--selected-local', type=Path, help='Collect teachers only for selected cached official rows')
     parser.add_argument('--matched-risk', type=Path, help='Complete the same-K comparison using an existing teacher archive')
+    parser.add_argument('--risk-calibration', type=Path,
+                        help='Measure fresh agreement and confidence-only routes using a frozen TRAIN cutoff')
+    parser.add_argument('--risk-calibration-sha256')
     parser.add_argument('--confidence-rerank', action='store_true',
                         help='Resolve local disagreement by confidence during live timing')
     parser.add_argument('--dry-run', action='store_true', help='Validate frozen inputs and show the sample size without calls')
@@ -345,6 +371,12 @@ def main():
     parser.add_argument('--token-cap', type=int, required=True)
     parser.add_argument('--prior-charged-tokens', type=int, required=True)
     args = parser.parse_args()
+    if (args.risk_calibration is None) != (args.risk_calibration_sha256 is None):
+        parser.error('provide both --risk-calibration and --risk-calibration-sha256')
+    if args.risk_calibration is not None:
+        if args.selected_local is not None or args.n != 4 or args.rate != 0.2:
+            parser.error('the calibrated Risk comparison requires live four-sample timing at rate 0.2')
+        args.confidence_rerank = True
     if args.confidence_rerank and args.selected_local is not None:
         parser.error('--confidence-rerank is only available for live timing')
     local_strategy = {'local_selection': 'confidence-rerank-v1'} if args.confidence_rerank else {}
@@ -362,6 +394,15 @@ def main():
     policy = checked_json(args.gate, args.gate_sha256)
     serving = checked_json(args.serving_profile, args.serving_profile_sha256)
     profile = gate_profile(policy, serving, args.serving_profile_sha256, args.n, args.rate)
+    args.confidence_cutoff = None
+    risk_binding = {}
+    if args.risk_calibration is not None:
+        if not args.risk_calibration.resolve().is_relative_to(PRIVATE):
+            parser.error('use a private TRAIN calibration artifact')
+        report = checked_json(args.risk_calibration, args.risk_calibration_sha256)
+        args.confidence_cutoff = calibrated_confidence_cutoff(report, args.gate_sha256)
+        risk_binding = {'risk_calibration_sha256': args.risk_calibration_sha256,
+                        'confidence_cutoff': args.confidence_cutoff, 'policies': GATE_POLICIES}
     teacher_profile, gateway = school.read_profile(args.api_profile, args.api_profile_sha256)
     if gateway['model_id'] != TEACHER:
         parser.error('the admitted teacher for this policy is DeepSeek V4 Flash')
@@ -399,7 +440,8 @@ def main():
     if args.dry_run:
         if args.selected_local is None:
             print(json.dumps({'pairs': len(cases), 'datasets': args.datasets,
-                              'gate_sha256': args.gate_sha256, 'sample_manifests_sha256': manifests, **local_strategy}))
+                              'gate_sha256': args.gate_sha256, 'sample_manifests_sha256': manifests,
+                              **local_strategy, **risk_binding}))
         elif args.matched_risk is None:
             print(json.dumps({'selected': {dataset: sum(row['dataset'] == dataset for row in routed)
                                            for dataset in args.datasets}, **lock}))
@@ -441,7 +483,8 @@ def main():
                                                       risk_keys, matched_counts)})
             return
         freeze(run, {
-            'schema': 'finance-compact-deepseek-live-v1', 'panel_sha256': panel,
+            'schema': ('finance-compact-risk-live-v1' if risk_binding else 'finance-compact-deepseek-live-v1'),
+            'panel_sha256': panel,
             'historical_timing_membership_sha256': manifests,
             'case_order': [{'dataset': row['dataset'], 'id': row['id'], 'order': order,
                             'local_seed': args.seed + seed_indices[row['dataset'], row['id']] * 8} for row, order in cases],
@@ -453,7 +496,7 @@ def main():
             'base': args.base, 'opening_posts': opening_posts, 'opening_tokens': opening_tokens,
             'max_new_posts': args.max_posts, 'token_cap': args.token_cap,
             'measurement': 'Fresh alternating serial requests through native execution; scoring follows timing.',
-            **local_strategy,
+            **local_strategy, **risk_binding,
         })
         collect(args, root, policy, profile, cases, gold, budget, key, teacher_profile, gateway,
                 digest_file(run), run_salt, seed_indices=seed_indices)
