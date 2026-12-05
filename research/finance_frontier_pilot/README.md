@@ -231,6 +231,8 @@ Novikova 等在 FinQA 与 TAT-QA TRAIN 上复查全票一致、却与参考不�
 
 固定历史本地四采样的实际选答和表文。FinQA 四票一致的 839 题里 156 题错，TAT-QA 四票一致的 593 题里 52 题错。在官方评分之外额外容许按各自声明尺度折算后 0.1% 相对数值误差，错题仅降至 155 和 46；TAT-QA 同一算式另给任意合法尺度仍有 32 题无法通过任一口径。TRAIN194 上 TAT-QA 的 26 道一致错题中，数值放宽没有恢复，给任意合法尺度后仍剩 18 道。这项零推理复算将一致误差和评分容差分开，支持继续检验正确程序的生成覆盖。两篇一致性研究辅助解释现象，其标注核验及扰动协议单独引用。见 GB10 `analysis/fresh_vs_archives_v1/execution_unanimity_scoring_v1.{py,json}`。Zhang 等的 PDF 和全文见 `analysis/related_work_v1/zhang_et_al_when_judges_agree_arxiv_2610.21128v1.{pdf,txt}`。[Novikova 等，附录 H](https://arxiv.org/html/2612.04322v1#A8) · [Zhang 等，2026 年预印本](https://arxiv.org/abs/2610.21128)
 
+复查 TRAIN128 与 Hard112 的 21 道四票一致错题。两位 Agent 审阅者各读 12 道公开题面和本地算式，先独立判断，再核对参考和同提示教师回执。三道重叠题的初判一致。教师按官方评分救回的 8 道中，3 道修正了题意明确的取数或公式，3 道改正了尺度或数字表示，2 道的差值符号或分母范围存在合理歧义。原始分数保留。后续形成训练反例时，分别核验取数变化与尺度变化，将口径不唯一的题留作诊断。证据见 GB10 `analysis/train_full_teacher_v1/blind_unanimous_review_20261205/{adjudication_v1,verified_scorer_join}.json`。
+
 候选生成对照从同一 3,000 题适配器出发，两臂复用相同 384 道 TRAIN 题、题序、微批次与 96 次更新。规划臂只多生成一行至多两个公开证据位置，最终算式和尺度监督逐题一致，输出上限为 80 tokens。已锁定 64 道全新 TAT-QA TRAIN 来源及 32 道 FinQA 回归题。FinQA 中 30 道来源在历史实验中使用过，两库均与本次和原联合适配器训练来源隔离。对照见 `training/planning_v1/`。
 
 两臂训练用时 613 秒和 638 秒，均无校内调用。96 道同题复测中，FinQA 单答同为 21/32（R1/H1），四采样从 22 降到 20/32（R0/H2），四个候选中存在正确答案的题均为 22。TAT-QA 单答和四采样均为 63/64，正确题与候选覆盖完全相同。规划臂 466/480 条输出符合规划行格式。TAT-QA 四采样的总请求用量从 57,042 增加到 62,390 tokens，单题墙时中位数从 3.12 升到 4.19 秒。见 `serving/queued_operand_planning_v1/paired_report.json`。
