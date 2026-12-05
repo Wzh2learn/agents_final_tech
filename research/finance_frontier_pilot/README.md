@@ -92,6 +92,8 @@
 
 复用现有同提示 DeepSeek 接管和 Risk 回执，TAT-QA 单答的 20% 冻结阈值和两库固定共 346 次接管的名单只需补 6 道。新增 6 次调用均取得可评分回执，共 7,886 tokens。全量 TAT-QA 上，单答冻结阈值／等两库接管预算／四采样分别为 625／625／621 道正确，TAT-QA 实际接管 90／92／97 次，总用量 758,482／760,927／833,550 tokens。单答对四采样均为 R7/H3，差 +0.56 pp，277 个报告簇的配对 95% 区间 [−0.28, +1.42] pp。这是原适配器上的同提示逐题复放；在线墙时和现行续训权重另行验证。FinQA 同口径补齐两种单答名单需新增 30 次。见 GB10 `analysis/confidence_official_replay_v1/fresh_single_tatqa_teacher_fill_v1/{summary,paired}.json` 和 `fresh_single_teacher_coverage_v1.json`。
 
+将 TAT-QA 两路均限制在 760,927 个实付 tokens，先扣除全量本地生成成本，再沿各自冻结的风险排序取能支付的最长接管前缀。单答接管 92 次，答对 625 道。四采样接管 53 次，答对 616 道，用量 760,129 tokens，下一次已超出上限。单答相对四采样为 R12/H3，报告簇配对 95% 区间为 [+0.14, +2.51] pp。单答本地少用 57,304 tokens，给教师接管留下更多预算。另固定每库都接管 92 次时，单答为 625 道，四采样为 622 道，区间跨零。见 GB10 `analysis/confidence_official_replay_v1/fresh_single_tatqa_equal_total_tokens_v1.{py,json}`。
+
 使用同一 TRAIN 阈值，低置信单答再追加四采样，两道门控都触发才调用教师。相对固定单答门控，FinQA 为 852→849，TAT-QA 为 621→622，教师调用分别由 245→177 和 90→69。按两次独立本地请求的记录量计费，总 tokens 反而增加 10.0% 和 8.2%。未验证跨请求缓存，暂不部署二次本地生成。见 GB10 `analysis/confidence_official_replay_v1/greedy_then_consensus_v1.{py,json}`。
 
 用当前普通续训适配器的同一批四候选，比较置信度重排、严格多数后取首个可执行、严格多数后用置信度补位。来源隔离的 TRAIN128、Hard112、TRAIN194 三个面板，本地严格正确数依次为 99／96／98、97／94／96、136／135／136。相对置信度重排，锁定严格多数改变 13 道选答，均为 3/4 多数，救回 0 道、错改 2 道。固定原门控与同一批教师回执，前两个面板的三种策略分别均得 103 和 98。教师调用 25／11 次、用量 52,151／22,850 tokens 相同。保留现行选答。见 GB10 `analysis/train_vote_priority_v1/{protocol.json,RESULT.json}`。
