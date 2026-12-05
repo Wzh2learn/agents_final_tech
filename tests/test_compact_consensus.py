@@ -180,6 +180,23 @@ class CompactConsensusTest(unittest.TestCase):
             self.assertEqual(set(json.loads((output / 'summary.json').read_text(encoding='utf-8'))),
                              {'finqa/n4/original', 'finqa/n4/operand_hints'})
 
+            resumed = root / 'resumed'
+            resume_argv = argv.copy()
+            resume_argv[resume_argv.index('--output') + 1] = str(resumed)
+            with patch.object(sys, 'argv', [*resume_argv, '--paired-start', '1']):
+                with patch.object(compact, 'urlopen', side_effect=fetch) as resumed_requests:
+                    compact.main()
+            self.assertEqual(resumed_requests.call_count, 2)
+            resumed_cases = [json.loads(line) for line in
+                             (resumed / 'cases.jsonl').read_text(encoding='utf-8').splitlines()]
+            self.assertEqual([(c['id'], c['prompt_arm']) for c in resumed_cases],
+                             [('1', 'operand_hints'), ('1', 'original')])
+            self.assertEqual([{k: v for k, v in c['request'].items() if k != 'cache_salt'} for c in resumed_cases],
+                             [{k: v for k, v in r.items() if k != 'cache_salt'} for r in requests[2:]])
+            self.assertTrue({c['request']['cache_salt'] for c in resumed_cases}.isdisjoint(
+                {r['cache_salt'] for r in requests}))
+            self.assertEqual(json.loads((resumed / 'run.json').read_text(encoding='utf-8'))['paired_start'], 1)
+
     def test_paired_operand_hints_reject_unbound_duplicate_and_oversized_items(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'hints.json'

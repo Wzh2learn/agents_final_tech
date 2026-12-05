@@ -322,6 +322,8 @@ def main():
                         help='Parallel collection with aggregate engine counters for each n')
     parser.add_argument('--paired-operand-hints', type=Path, default=argparse.SUPPRESS,
                         help='Run paired original and public operand hint prompts on the selected panel')
+    parser.add_argument('--paired-start', type=int, default=argparse.SUPPRESS,
+                        help='First paired panel index to collect after an interrupted run')
     args = parser.parse_args()
     public, gold, identity = read_panel(args.panel, args.dataset)
     if len(args.n) != len(set(args.n)):
@@ -330,12 +332,18 @@ def main():
         parser.error('--workers must be between 1 and 8')
     hints_by_row = None
     hints_path = getattr(args, 'paired_operand_hints', None)
+    paired_start = getattr(args, 'paired_start', None)
+    if paired_start is not None and hints_path is None:
+        parser.error('--paired-start requires --paired-operand-hints')
     metadata = vars(args)
     if hints_path is not None:
+        paired_start = 0 if paired_start is None else paired_start
+        if not 0 <= paired_start < len(public):
+            parser.error('--paired-start must identify a question in the frozen panel')
         if args.n != [4] or args.workers != 1 or args.shared_request_cache:
             parser.error('--paired-operand-hints requires --n 4, one worker, and isolated request caches')
         hints_by_row, hints_sha256 = load_paired_operand_hints(hints_path, public)
-        metadata = {**metadata, 'paired_operand_hints_sha256': hints_sha256}
+        metadata = {**metadata, 'paired_operand_hints_sha256': hints_sha256, 'paired_start': paired_start}
     has_tatqa = any(row['dataset'] == 'tatqa' for row in public)
     if args.metric_dir is None and has_tatqa:
         parser.error('--metric-dir is required to grade TAT-QA')
@@ -395,6 +403,8 @@ def main():
                 dataset = row['dataset']
                 arms = ('original', 'operand_hints') if dataset_rows[dataset] % 2 == 0 else ('operand_hints', 'original')
                 dataset_rows[dataset] += 1
+                if index < paired_start:
+                    continue
                 for arm in arms:
                     record(collect((index, row, 4), prompt_arm=arm))
         elif args.workers == 1:
