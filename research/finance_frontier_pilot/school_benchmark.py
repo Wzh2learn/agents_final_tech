@@ -80,7 +80,7 @@ def payload_for_prompt(value, prompt, temperature, *, model_id=campus.MODEL):
 
 
 @contextmanager
-def source_relay(root, key, budget, gateway, prompt, temperature):
+def source_relay(root, key, budget, gateway, prompt, temperature, *, deadline=None):
     import run_alfworld_actor_20261106 as actor
     import run_contextbench_source as core
     import run_django_aggregation_agent_20261106 as agg
@@ -92,8 +92,9 @@ def source_relay(root, key, budget, gateway, prompt, temperature):
     backend = campus.SchoolBackend(key, budget, transport, model_id=gateway['model_id'])
     backend.verify(gateway)
     root.mkdir()
-    relay = backend.make_relay(root, gateway, SimpleNamespace(actor=actor, agg=agg),
-                               deadline=time.monotonic() + CAPS['seconds'], caps=CAPS)
+    if deadline is None:
+        deadline = time.monotonic() + CAPS['seconds']
+    relay = backend.make_relay(root, gateway, SimpleNamespace(actor=actor, agg=agg), deadline=deadline, caps=CAPS)
 
     class Handler(socketserver.BaseRequestHandler):
         def handle(self):
@@ -165,26 +166,38 @@ def replay_case(target, run_digest, rows, actor_prompt, *, model_id=campus.MODEL
                                 model_id=model_id)
 
 
-def fresh_managed_call(target, opencode, run_digest, prompt, *, key, budget, profile, gateway):
+def fresh_managed_call(target, opencode, run_digest, prompt, *, key, budget, profile, gateway, wire_admission=None):
     """Execute exactly one uncached campus solve and bind its authoritative meter."""
     if target.exists():
         raise RuntimeError(f'incomplete campus action requires ledger reconciliation: {target}')
-    if not has_gateway_capacity(budget):
+    if wire_admission is None and not has_gateway_capacity(budget):
         raise RuntimeError('campus call would exceed the reserved request or token budget')
+    if wire_admission is not None and wire_admission.budget is not budget:
+        raise ValueError('wire admission must share the requested campus batch ledger')
     if not key:
         raise ValueError('BUPT_API_KEY must be available in the authorized process environment')
 
     target.mkdir(mode=0o700, parents=True)
-    before = len(budget.rows)
-    with source_relay(target / 'relay', key, budget, gateway, prompt, profile['temperature']) as base:
+    kwargs = {}
+    if wire_admission is None:
+        before = len(budget.rows)
+        source_budget = budget
+    else:
+        deadline = time.monotonic() + CAPS['seconds']
+        source_budget = wire_admission.source(deadline=deadline)
+        kwargs['deadline'] = deadline
+    with source_relay(target / 'relay', key, source_budget, gateway, prompt, profile['temperature'], **kwargs) as base:
         actor = OpenCode(target / 'solve', opencode, base, gateway['model_id'],
                          gateway['output'], profile['opencode_context'], profile['temperature'])
         result = recorded_call(actor, prompt, target, run_digest)
-    provider = budget.rows[before:]
-    if len(provider) > 1 or budget.pending is not None:
-        raise RuntimeError('one-source campus request limit violated')
-    return bind_provider_result(target, run_digest, provider[0] if provider else None, result,
-                                model_id=gateway['model_id'])
+    if wire_admission is None:
+        provider = budget.rows[before:]
+        if len(provider) > 1 or budget.pending is not None:
+            raise RuntimeError('one-source campus request limit violated')
+        row = provider[0] if provider else None
+    else:
+        row = source_budget.settled_row()
+    return bind_provider_result(target, run_digest, row, result, model_id=gateway['model_id'])
 
 
 def collect(args, root, ledger_root):

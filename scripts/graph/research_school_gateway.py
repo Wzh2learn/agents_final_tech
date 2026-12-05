@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -24,6 +25,10 @@ MODEL = "deepseek-v4-flash"
 QWEN_MODEL = "qwen3.8-27b"
 ADMITTED_MODELS = (MODEL, QWEN_MODEL)
 REQUEST_TOKEN_CEILING = 262_144  # Full advertised 256K input-plus-output ceiling.
+
+
+class WireBudgetExhausted(RuntimeError):
+    """A scoped source cannot reserve a POST and its full token ceiling."""
 
 
 def usage_from_body(body):
@@ -74,7 +79,7 @@ class BatchBudget:
         os.chmod(temp, 0o600)
         os.replace(temp, self.path)
 
-    def reserve(self, body, *, model_id=MODEL):
+    def reserve(self, body, *, model_id=MODEL, _limit_error=RuntimeError):
         if model_id not in ADMITTED_MODELS:
             raise ValueError("unapproved model")
         with self.lock:
@@ -83,7 +88,7 @@ class BatchBudget:
             charged = [r for r in self.rows if r["state"] != "not_sent"]
             used = sum(r.get("usage", {}).get("total_tokens", REQUEST_TOKEN_CEILING) for r in charged)
             if len(charged) >= self.posts or used + REQUEST_TOKEN_CEILING > self.tokens:
-                raise RuntimeError("batch hard cap: cannot reserve the complete request ceiling")
+                raise _limit_error("batch hard cap: cannot reserve the complete request ceiling")
             row = dict(index=len(self.rows) + 1, state="reserved", model=model_id,
                        request_sha256=hashlib.sha256(body).hexdigest(), request_bytes=len(body),
                        reserved_tokens=REQUEST_TOKEN_CEILING, started_unix=time.time())
@@ -119,6 +124,107 @@ class BatchBudget:
             self.lease.unlink()
 
 
+class WireAdmission:
+    """Serialize the wire and ledger, allowing independently owned actor tails to overlap."""
+
+    def __init__(self, budget):
+        self.budget = budget
+        self._lease = threading.Lock()
+        self._failed = False
+
+    def source(self, *, deadline):
+        return _WireSource(self, deadline)
+
+
+class _WireSource:
+    """Expose only this source's pending request and settled ledger row."""
+
+    def __init__(self, admission, deadline):
+        self._admission = admission
+        self._budget = admission.budget
+        self.deadline = deadline
+        self._guard = threading.Lock()
+        self._attempted = False
+        self._active = False
+        self._index = None
+        self._settled = None
+        self._exhausted = None
+        self._ledger_failed = False
+
+    def remaining(self):
+        seconds = self.deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError("campus wire admission deadline expired")
+        return seconds
+
+    @property
+    def pending(self):
+        with self._guard:
+            row = self._budget.pending
+            return deepcopy(row) if self._active and row is not None and row["index"] == self._index else None
+
+    def reserve(self, body, *, model_id=MODEL):
+        with self._guard:
+            if self._attempted:
+                raise RuntimeError("one campus wire attempt per source")
+            self._attempted = True
+            if not self._admission._lease.acquire(timeout=self.remaining()):
+                raise TimeoutError("campus wire admission deadline expired")
+            before = len(self._budget.rows)
+            try:
+                self.remaining()
+                if self._admission._failed or self._budget.pending is not None:
+                    self._ledger_failed = True
+                    raise RuntimeError("campus wire ledger requires reconciliation")
+                self._index = self._budget.reserve(body, model_id=model_id, _limit_error=WireBudgetExhausted)
+            except BaseException as error:
+                if isinstance(error, WireBudgetExhausted):
+                    self._exhausted = str(error)
+                if self._budget.pending is not None or len(self._budget.rows) != before:
+                    self._admission._failed = self._ledger_failed = True
+                self._admission._lease.release()
+                raise
+            self._active = True
+            return self._index
+
+    def _require_ownership(self):
+        row = self._budget.pending
+        if not self._active or row is None or row["index"] != self._index:
+            raise RuntimeError("campus wire source does not own the pending ledger row")
+
+    def sending(self):
+        with self._guard:
+            self._require_ownership()
+            try:
+                self._budget.sending()
+            except BaseException:
+                self._admission._failed = self._ledger_failed = True
+                raise
+
+    def finish(self, *, status=None, body=None, sent=True):
+        with self._guard:
+            if not self._active:
+                return
+            try:
+                self._require_ownership()
+                self._budget.finish(status=status, body=body, sent=sent)
+                self._settled = deepcopy(self._budget.rows[self._index - 1])
+            except BaseException:
+                self._admission._failed = self._ledger_failed = True
+                raise
+            finally:
+                self._active = False
+                self._admission._lease.release()
+
+    def settled_row(self):
+        with self._guard:
+            if self._exhausted is not None:
+                raise WireBudgetExhausted(self._exhausted)
+            if self._ledger_failed or self._active:
+                raise RuntimeError("campus wire source ledger requires reconciliation")
+            return deepcopy(self._settled)
+
+
 class SchoolGateway:
     """TLS transport; the only credential-bearing data is the outgoing header."""
 
@@ -147,6 +253,8 @@ class SchoolGateway:
         connection = None
         sending = False
         try:
+            if isinstance(self.budget, _WireSource):
+                timeout = min(timeout, self.budget.remaining())
             raw = socket.create_connection((parsed.hostname, 443), timeout=timeout)
             try:
                 connection = ssl.create_default_context().wrap_socket(raw, server_hostname=parsed.hostname)
@@ -165,9 +273,11 @@ class SchoolGateway:
                 connection.sendall(packet)
             return index, connection
         except BaseException:
-            if connection is not None:
-                connection.close()
-            self.budget.finish(sent=sending)
+            try:
+                if connection is not None:
+                    connection.close()
+            finally:
+                self.budget.finish(sent=sending)
             raise
 
 
@@ -253,13 +363,19 @@ class SchoolBackend:
                             return upstream.makefile(*args, **kwargs)
                     response_path = path.with_suffix('.response')
                     response = h.agg.relay_one_model_response(ClientMeter(), DeadlineSocket(), response_path)
+                    if isinstance(gateway.budget, _WireSource):
+                        upstream.close()
                     gateway.budget.finish(status=response['status'], body=response_path.read_bytes())
                     self.event(index, 'response_completed', **response)
                     if response['status'] != 200:
                         raise RuntimeError('upstream HTTP ' + str(response['status']))
                 except Exception as exc:
                     if provider_index is not None and gateway.budget.pending is not None:
-                        gateway.budget.finish()
+                        try:
+                            if upstream is not None and isinstance(gateway.budget, _WireSource):
+                                upstream.close()
+                        finally:
+                            gateway.budget.finish()
                     with self.lock:
                         self.failures.append(dict(request=index, type=type(exc).__name__, message=str(exc)))
                     self.event(index, 'failed', error_type=type(exc).__name__, message=str(exc))

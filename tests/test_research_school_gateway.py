@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -107,6 +108,68 @@ class GatewayTest(unittest.TestCase):
                     b.reserve(b'{}')
             finally:
                 b.close()
+
+    def test_scoped_wire_binds_both_models_without_another_sources_pending_row(self):
+        with tempfile.TemporaryDirectory() as root:
+            budget = gateway.BatchBudget(root, posts=2, tokens=2 * gateway.REQUEST_TOKEN_CEILING)
+            try:
+                wire = gateway.WireAdmission(budget)
+                first = wire.source(deadline=time.monotonic() + 5)
+                second = wire.source(deadline=time.monotonic() + 5)
+                self.assertEqual(first.reserve(b'qwen', model_id=gateway.QWEN_MODEL), 1)
+                first.sending()
+                waiter = wire.source(deadline=time.monotonic() + .01)
+                with self.assertRaises(TimeoutError):
+                    waiter.reserve(b'no wire')
+                self.assertEqual(len(budget.rows), 1)
+                first.finish(body=response(), status=200)
+                self.assertEqual(second.reserve(b'deepseek', model_id=gateway.MODEL), 2)
+                second.sending()
+                self.assertIsNone(first.pending)
+                first.finish(status=502)
+                self.assertEqual(second.pending['index'], 2)
+                self.assertEqual(second.pending['state'], 'sending')
+                receipt = first.settled_row()
+                self.assertEqual((receipt['index'], receipt['model']), (1, gateway.QWEN_MODEL))
+                receipt['usage']['total_tokens'] = 999
+                self.assertEqual(first.settled_row()['usage']['total_tokens'], 10)
+                second.finish(status=502)
+                self.assertEqual(second.settled_row()['state'], 'unknown')
+                with self.assertRaisesRegex(RuntimeError, 'one campus wire attempt'):
+                    second.reserve(b'retry')
+                denied = wire.source(deadline=time.monotonic() + 5)
+                with self.assertRaises(gateway.WireBudgetExhausted):
+                    denied.reserve(b'hard cap')
+                with self.assertRaises(gateway.WireBudgetExhausted):
+                    denied.settled_row()
+                self.assertEqual(len(budget.rows), 2)
+            finally:
+                budget.close()
+
+    def test_scoped_wire_stops_new_sources_after_ledger_persistence_failure(self):
+        for failure_at in ('reserve', 'finish'):
+            with self.subTest(failure_at=failure_at), tempfile.TemporaryDirectory() as root:
+                budget = gateway.BatchBudget(root)
+                try:
+                    wire = gateway.WireAdmission(budget)
+                    source = wire.source(deadline=time.monotonic() + 5)
+                    if failure_at == 'finish':
+                        source.reserve(b'sending')
+                        source.sending()
+                    with patch.object(budget, 'save', side_effect=OSError('fixture storage failure')):
+                        with self.assertRaises(OSError):
+                            source.reserve(b'reserve') if failure_at == 'reserve' else source.finish()
+                    source.finish()
+                    with self.assertRaisesRegex(RuntimeError, 'reconciliation'):
+                        source.settled_row()
+                    contender = wire.source(deadline=time.monotonic() + 5)
+                    with self.assertRaisesRegex(RuntimeError, 'reconciliation'):
+                        contender.reserve(b'after failure')
+                    self.assertEqual(len(budget.rows), 1)
+                    if failure_at == 'finish':
+                        self.assertEqual(json.loads(budget.path.read_text())[0]['state'], 'sending')
+                finally:
+                    budget.close()
 
     def test_complete_usage_releases_reservation_and_not_sent_does_not_spend(self):
         with tempfile.TemporaryDirectory() as root:

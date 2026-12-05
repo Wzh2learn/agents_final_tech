@@ -362,6 +362,38 @@ def test_wall_counts_fresh_routes_and_excludes_grading(timing, question, monkeyp
     assert paired['strict']['strict_delta_pp'] == paired['strict_and_executable']['strict_and_executable_delta_pp'] == 0
 
 
+@pytest.mark.parametrize('scoped', [False, True])
+def test_scoped_wire_admits_budget_inside_call(timing, question, monkeypatch, tmp_path, scoped):
+    qwen, _ = timing.MANAGED
+    lock = Lock()
+    gate = object() if scoped else None
+    budget = SimpleNamespace(rows=[])
+    visited = []
+
+    def capacity(current):
+        assert current is budget and lock.locked() and not scoped
+        visited.append('legacy-capacity')
+        return True
+
+    def managed(*_args, **kwargs):
+        assert lock.locked() is not scoped
+        if scoped:
+            assert kwargs['wire_admission'] is gate
+            raise timing.school.campus.WireBudgetExhausted('serialized capacity exhausted')
+        assert 'wire_admission' not in kwargs
+        return {**call_receipt('Final program: add(1, 2)'), 'provider_posts': 1}
+
+    monkeypatch.setattr(timing.school, 'has_gateway_capacity', capacity)
+    monkeypatch.setattr(timing.school, 'fresh_managed_call', managed)
+    result, _, _ = timing.measure_route(
+        SimpleNamespace(opencode=Path('fixture-opencode')), tmp_path, question, 'qwen-first', {'solve': None},
+        {qwen: ({}, {'model_id': qwen})}, budget, 'fixture', 'digest', None, None,
+        campus_lock=lock, wire_admission=gate,
+    )
+    assert result['status'] == ('incomplete_budget' if scoped else 'complete')
+    assert visited == ([] if scoped else ['legacy-capacity'])
+
+
 def test_budget_stop_preserves_costs_and_excludes_incomplete_pair(timing, question, monkeypatch, tmp_path):
     args = SimpleNamespace(opencode=Path('fixture-opencode'), metric_dir=None)
     budget = SimpleNamespace(rows=[])

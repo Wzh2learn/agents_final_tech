@@ -61,6 +61,8 @@ THERMAL_BOUNDED_DUTY = {**THERMAL_PILOT_DUTY, 'schema': 'gb10-bounded-admission-
                         'max_work_seconds': 180, 'admission_batch_rows': 4}
 THERMAL_CLOUD_AWARE_DUTY = {**THERMAL_BOUNDED_DUTY, 'schema': 'gb10-bounded-cloud-aware-thermal-v1',
                             'elapsed_cooldown_exempt_policies': ['deepseek-direct', 'ds-first', 'qwen-first']}
+CLOUD_WIRE_PILOT = {'schema': 'source-bound-single-wire-v1',
+                    'policies': THERMAL_CLOUD_AWARE_DUTY['elapsed_cooldown_exempt_policies']}
 LEGACY_SERIAL_DRIVERS = {
     '427de38a89e70075940a4e1dc79f6cb27fd03e177d121ae78d1bcd4bc6c200b4',
     '8a9cbec1f2d5e1ee368b783dec372d2cf863414d71a3d9f10f7f636ef636a55a',
@@ -445,7 +447,7 @@ def recoverable_bun_startup(target, result):
 
 
 def measure_route(args, root, row, policy, actors, profiles, budget, key, run_digest, selectors, joint,
-                  *, admitted=None, campus_lock=None):
+                  *, admitted=None, campus_lock=None, wire_admission=None):
     ident = sha256(row['id'].encode()).hexdigest()[:24]
     directory = root / 'calls' / ident / policy
     receipts = {}
@@ -462,12 +464,17 @@ def measure_route(args, root, row, policy, actors, profiles, budget, key, run_di
             raise ValueError('live timing expects independent fresh calls to a configured role')
         retried = False
         if name in profiles:
-            with campus_lock if campus_lock is not None else nullcontext():
-                if not school.has_gateway_capacity(budget):
+            with campus_lock if campus_lock is not None and wire_admission is None else nullcontext():
+                if wire_admission is None and not school.has_gateway_capacity(budget):
                     raise TimingBudgetExhausted
                 profile, gateway = profiles[name]
-                result = school.fresh_managed_call(target, args.opencode, run_digest, prompt,
-                                                   key=key, budget=budget, profile=profile, gateway=gateway)
+                options = {'wire_admission': wire_admission} if wire_admission is not None else {}
+                try:
+                    result = school.fresh_managed_call(target, args.opencode, run_digest, prompt,
+                                                       key=key, budget=budget, profile=profile, gateway=gateway,
+                                                       **options)
+                except school.campus.WireBudgetExhausted:
+                    raise TimingBudgetExhausted from None
                 receipt_path = target / 'provider_receipt.json'
         else:
             result = recorded_call(actors[role], prompt, target, run_digest)
@@ -836,9 +843,13 @@ def collect_cases(args, root, cases, gold, actors, profiles, budget, key, run_di
         if steady_block != 32 or workers != 4 or transport_root is None or thermal_check is None:
             raise ValueError('Bounded thermal admission requires an isolated four-slot thermal shard')
         thermal_batch_rows = THERMAL_BOUNDED_DUTY['admission_batch_rows']
+    wire_admission = (school.campus.WireAdmission(budget)
+                      if getattr(args, 'joint_scoped_cloud_wire_pilot', False) else None)
 
     def measure(row, policy, *, actor_slot=0, **kwargs):
         selected_actors = actors if actor_slots is None else actor_slots[actor_slot]
+        if wire_admission is not None and policy in CLOUD_WIRE_PILOT['policies']:
+            kwargs['wire_admission'] = wire_admission
         return measure_route(args, root, row, policy, selected_actors, profiles, budget, key, run_digest, selectors, joint,
                              **kwargs)
 
@@ -1068,6 +1079,7 @@ def joint_history(shards, plan, plan_hash):
         start, order = len(accepted), contract['case_order']
         if (contract['schema'] != schema or contract['joint_plan_sha256'] != plan_hash
                 or contract.get('transport_relocation') != plan.get('transport_relocation')
+                or contract.get('campus_wire_admission') != plan.get('campus_wire_admission')
                 or contract['case_offset'] != start or not order or order != target[start:start + len(order)]):
             raise ValueError('Joint shard must be a contiguous attempt on the next frozen question IDs')
         if workers > 1 and (contract.get('joint_workers') != workers or start % width
@@ -1372,6 +1384,8 @@ def run(args, benchmark, ledger_root):
             plan.update(actor_profile)
             steady_profile = ({'joint_steady_block': steady, 'local_selection': 'confidence-rerank-v1'}
                               if steady is not None else {})
+            if getattr(args, 'joint_scoped_cloud_wire_pilot', False):
+                steady_profile['campus_wire_admission'] = CLOUD_WIRE_PILOT
             if getattr(args, 'retry_bun_startup', False):
                 steady_profile['local_startup_recovery'] = BUN_STARTUP_RECOVERY
             thermal_script = getattr(args, 'thermal_guard_script', None)
@@ -1530,6 +1544,8 @@ def main():
                         help='Drain between four-question groups under the isolated 300-second thermal profile')
     parser.add_argument('--thermal-cloud-aware-admission', action='store_true',
                         help='Waive elapsed-only cooldowns for ready cloud-only groups under bounded admission')
+    parser.add_argument('--joint-scoped-cloud-wire-pilot', action='store_true',
+                        help='Isolated pilot of serialized wire admission with independent OpenCode finalization')
     parser.add_argument('--compact-container', help='Verified running Docker container ID for optional compact policies')
     parser.add_argument('--upstream', type=Path)
     parser.add_argument('--author-deps', dest='author_dependency_path', type=Path)
@@ -1546,6 +1562,9 @@ def main():
         parser.error('--thermal-bounded-admission requires the isolated 300-second thermal profile')
     if args.thermal_cloud_aware_admission and not args.thermal_bounded_admission:
         parser.error('--thermal-cloud-aware-admission requires --thermal-bounded-admission')
+    if args.joint_scoped_cloud_wire_pilot and (not args.thermal_cloud_aware_admission
+            or not args.namespace.startswith('joint_scoped_cloud_wire_pilot_')):
+        parser.error('Scoped wire admission requires a dedicated pilot namespace and cloud-aware thermal admission')
     if args.joint_workers > 1 and not args.joint_gate:
         parser.error('--joint-workers above one requires --joint-gate')
     if args.joint_isolated_actor_slots and (not args.joint_gate or args.joint_workers <= 1):
