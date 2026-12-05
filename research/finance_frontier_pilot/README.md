@@ -267,6 +267,8 @@ Thokal 的 FinNLP 2026 论文在同一 Mistral-7B 配置中对照固定的乘除
 
 固定 TAT-QA 全量 718 题的两套既有提交，对双方同时把预测和参考按各自声明的尺度转换，再按 0.1% 相对容差计分。紧凑级联与 Qwen→DeepSeek 在官方严格评分下为 621／626，数值评分下为 598／601（紧凑级联逐题胜 30、负 33，报告簇配对差 −0.42 pp，95% 区间 [−2.77, 1.95]）。采用任一计分通过的诊断并集时双方为 628／628，逐题各胜 34 道。两条独立强模型首答的官方／数值分数分别为 Qwen 590／566、DeepSeek 598／573。所有复算保留原生成、选答、回退和未执行分母。见 GB10 `analysis/fresh_vs_archives_v1/tatqa_paired_tolerance_cascade_v1.{py,json}`。
 
+同一数值评分扩展至 TAT-QA 主表八条策略。全量上，CAR、BudgetVerify–GBM、BudgetVerify–TabFM、作者 Cascade Routing 和 DeepSeek→Qwen 分别答对 483、488、495、578 和 586 道。按共同计费的 715 题配对，紧凑级联为 595 道和 830,590 tokens，Qwen→DeepSeek 为 598 道和 2,033,646 tokens。报告簇同时区间为准确率差 [−4.15, 3.31] pp、每题省 [1,453, 1,912] tokens。相同区间校正下，CAR 和两种 BudgetVerify 的准确率与用量双优势仍成立。作者 Cascade 的点估计为 576 道，准确率差区间为 [−1.31, 6.63] pp。复算逐题重现原严格分与成本，无新增模型调用。见 GB10 `analysis/fresh_vs_archives_v1/tatqa_matched_tolerance_cost_v1.{py,json}`。
+
 固定现役全部 1,865 个最终程序，把各评分口径下的尺度乘数编入最后一步并提交空尺度。追加乘法分别触及 FinQA 100 题、TAT-QA 403 题，所有程序仍可执行。FinQA 持平于 867，TAT-QA 由 621 降至 604（R0/H17）；先将原终值按两位小数舍入再乘尺度系数的离线复算恢复全部 17 道。尺度声明承载的评分语义包括舍入顺序，当前方法保留显式尺度。见 `analysis/fresh_vs_archives_v1/base_unit_program_replay_v1.{py,json}`。
 
 将同一 718 题的参考推导通过现有四则 DSL 转写器和评分器离线复放。688 题存在可通过的参考程序，其中 474 题可直接沿用原标注尺度。紧凑级联的 97 道错题中有 81 道可通过；其中四个本地候选全错的 82 道里有 67 道可通过，且有 56 道无需改原尺度。这为继续提高正确算式的候选覆盖提供了直接证据。其余题包含参考式转换失败或执行值不匹配，能否用等价 DSL 表达仍未判定。参考推导仅用于离线归因。见 GB10 `analysis/confidence_official_replay_v1/tatqa_reference_dsl_reachability_v1.{py,json}`。

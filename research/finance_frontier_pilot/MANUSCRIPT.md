@@ -93,6 +93,8 @@ Discarding the scale declaration gives 821 correct for the compact greedy model 
 
 With the percentage conversion included in the program, the paired accuracy and token advantage holds against the same six baselines on the 1,136 commonly metered FinQA questions. The compact and author cascades solve 858 and 796 questions using 2.190M and 6.344M tokens. The 97.5% simultaneous intervals across the FinQA comparison family give a gain of [1.54, 9.37] percentage points and savings of [3,435, 3,880] tokens per question. Against direct DeepSeek, the accuracy interval is [4.86, 12.57] percentage points and the token-savings interval includes zero. [Same-question accuracy and token replay](README.md#已有官方全量结果)
 
+The TAT-QA numerical sensitivity analysis also covers all eight Table 1 strategies. On the 715 commonly metered questions, the compact cascade and Qwen-to-DeepSeek solve 595 and 598 questions using 830,590 and 2,033,646 tokens. The simultaneous intervals give an accuracy difference of [−4.15, 3.31] percentage points and savings of [1,453, 1,912] tokens per question. The joint accuracy and token advantages over CAR and both BudgetVerify variants hold under this scorer. [TAT-QA accuracy and token replay](README.md#已有官方全量结果)
+
 ![Matched strict accuracy and inference token use](figures/accuracy_cost.png)
 
 **Figure 2. Matched accuracy and inference token use.** Both axes use the common subset with known token use for all eight policies. Diamonds mark the point-estimate Pareto frontier. FinQA's two BudgetVerify variants overlap. The full official accuracy counts appear in Table 1. [Vector PDF](figures/accuracy_cost.pdf) · [Plot script](figures/accuracy_cost.py)
