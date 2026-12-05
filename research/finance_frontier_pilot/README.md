@@ -255,6 +255,8 @@ FinAgent-RAG 作者于 2026 年 7 月 5 日撤稿，指出实验设计错误影�
 
 TAT-QA 逐题对固定双模型为 34 胜、39 负。接管的 97 题为 60 对 55，未接管的 621 题为 561 对 571。未接管落后 35 题中，31 道的四个候选一致，21 道即使给每个候选遍历合法尺度也无一正确。接管题中教师给出 86 个可执行程序，相对重排后的本地答案救回 24 题、错改 7 题。该分析使用已冻结的官方回执，规划版接管阈值只用 96 题 TRAIN 回执及 20% 名义预算锁定，实际选中 15 题。新旧模型使用相同的选答、门控排序和教师提示，教师回执缺失的题给出得分上下界。见 `analysis/operand_planning_official_v1/ROUTING_PROTOCOL.json`。
 
+对固定双模型独对、未接管且四个本地候选均未答对的 32 道 TAT-QA 题做离线归因。原参考转写器通过 24 道。补上参考式中的百分比换算、括号与显式单位换算后，32 道均可转写并通过官方评分，原 24 道归类逐题保持。11 道至少一个原候选仅换尺度标签即可通过，11 道已有可执行候选包含参考推导的完整数值多重集但换标签仍错，10 道的所有可执行候选均缺少参考数值。人工加入的百分比换算常数不计为缺失数值。对最后 10 道，在缺失量最少的候选中，实际训练编码器能以公开表格坐标表示 6 道题的全部缺失数值、7 道题的至少一个缺失数值。坐标可表示性衡量候选生成的机会，实际恢复仍由匹配续训对照验证。见 GB10 `analysis/confidence_official_replay_v1/tatqa_disagreement_coordinate_envelope{,_sensitivity}_v1.{py,json}`。
+
 逐题核对这 31 道未接管且四路一致的 TAT-QA 差距题，历史直跑回执中两位教师均答对 22 道，仅 DeepSeek 答对 6 道，仅 Qwen 答对 3 道。FinQA 同组 33 道的对应计数为 21、8、4。TAT-QA 在这组题有 28 道已有 DeepSeek 解对的记录。直跑和现行接管的教师提示不同，这项零调用复算用于定位候选覆盖与接管遗漏，部署规则和阈值保持冻结。见 GB10 `analysis/fresh_vs_archives_v1/strong_direct_support_v1.json`。
 
 用 TRAIN128 和独立 Hard112 的同提示教师回执检验一致答复的补充接管。盲采纳可执行教师答案分别为 R3/H5 和 R5/H4。按运算符、操作数和尺度的置信度排序，再与现有最低 token 置信度比较。Hard112 合并两库，补充接管 10 道时语义排序为 R1/H2，原置信度为 R2/H2；接管 19 道时两者同为 R3/H2。TAT-QA 独立组接管 17 道时分别为 R2/H3 和 R2/H2。保持冻结门控，停止扩大置信度读出。零调用复算见 GB10 `analysis/train_full_teacher_v1/semantic_confidence_replay_v1.{py,json}`。
@@ -514,6 +516,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 12 月 6 日 02:58，TAT-QA 第二块验收。TAT-QA 64 题上，紧凑级联、Qwen→DeepSeek 和 DeepSeek→Qwen 分别为 56、57 和 58 道，三条路径均有完整计费。紧凑级联比 DeepSeek→Qwen 少用 29.1% tokens。八臂共同计费的 37 题上，三者均为 34 道。重新按七条基线与两库三类指标计算同时区间，TAT-QA 没有三项下界同时大于零的比较，墙时仅有两个独立计时块。复用同提示教师回执，统一门控与 Risk 在 68,994-token 上限下均为 56/64，分别实耗 67,767 和 68,994 tokens。见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_finqa64_tatqa64_drained_groups_event/` 的三轴表、`paired_three_axis_family.json`、`risk.json` 和 `delivery_bounds.json`。
 
 同题计时包含 OpenCode 接收完整 SSE 后的处理时间。用每个网关回执和 `call.json` 的时间边界复算，在正常响应且计费完整的 FinQA 64 题、TAT-QA 38 题上，只扣除 DeepSeek 直跑记录的流后处理，紧凑级联端到端平均仍少 73.72 秒 [46.28, 98.11] 和 6.29 秒 [2.40, 8.89]。若直跑只计上游请求时间，两库的差值点估计均转负，区间跨零。这里只改变计时口径，保留原回执和实际服务行为。对一条慢 Qwen 回执做回环快速回放，原始 1,187 个推理分片和合并为 1 个的版本，发送完毕至 OpenCode 完成分别为 0.172 和 0.031 秒。两臂用户提示、输出与计费一致，隔离目录引起隐式系统消息差异。快速回放未复现线上几十秒的长尾。见 GB10 benchmark 目录 `analysis/joint_pareto_k4_bounded_v3/actor_post_wire_sensitivity_v1.py` 与 `actor_post_wire_sensitivity_finqa64_tatqa64_v1.json`，回放记录在同目录 `opencode_chunk_replay_v1/RESULT.json`。
+
+从四槽已验收的两库各 64 题提取 Qwen→DeepSeek 的首次 Qwen 响应。128 次均为 HTTP 200 且计费完整，逐题绑定原提示，按单模型路径复放共同编译和评分。紧凑级联与 Qwen 首答在 FinQA 为 50／38 道、124,314／209,874 tokens，在 TAT-QA 为 56／56 道、69,502／168,393 tokens。原调度中，紧凑级联平均耗时 34.63／8.86 秒，Qwen 首段的同题均值范围为 181.13–208.55／181.04–200.36 秒。未触发回退时沿用实际墙时，回退题用首轮记录和扣除第二轮后的路径时间给出条件界。独立 Qwen 直跑的调度与墙时仍需实测。见 GB10 benchmark 目录 `analysis/joint_pareto_k4_bounded_v3/qwen_direct_prefix_bounds_v3_64_v1.{py,json}`。
 
 12 月 5 日 14:55，FinQA 第二块验收，前缀增至 64 题，TAT-QA 保持 32 题。FinQA 八臂共同计费的 60 题上，紧凑级联／DeepSeek 直跑为 46／44 道、115,708／122,659 tokens、35.46／144.85 秒每题；配对 R6/H4。边际 97.5% 区间为正确率差 [−8.33, 15.25] pp、每题用量差 [−461.32, 245.96] tokens、每题墙时差 [−157.19, −54.76] 秒。在全部 64 题上两臂正确数为 50／46，均有完整本臂计费。同调用数和共同 123,478-token 上限下，一致性门控／Risk 为 50／52（R0/H2），同量上限内实际用量为 122,191／123,478 tokens。两块时延区间只描述已验收前缀。事件自动导出及原生复算见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_finqa64_tatqa32_event/`。
 
