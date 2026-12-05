@@ -32,6 +32,8 @@ For local submission, a unanimous executable vote preserves its representative p
 
 Financial program synthesis has used supervised language models to generate and execute Python solutions. Our comparison focuses on the training-time scale contract and the deployment-time resource allocation of compact programs. CAR estimates whether editing an answer will help. BudgetVerify assigns a generated answer to a verification tier. Cascade Routing chooses among candidate model paths under a cost constraint. We compare financial adaptations of those methods under shared evaluation inputs, alongside direct DeepSeek and both fixed orders of Qwen and DeepSeek. We preserve each adaptation's prompt and generation settings in the comparison record. [Phogat et al.](https://aclanthology.org/2024.findings-emnlp.617/) · [CAR](https://arxiv.org/abs/2611.05166) · [BudgetVerify](https://arxiv.org/abs/2609.33052) · [Cascade Routing](https://proceedings.mlr.press/v267/dekoninck25a.html)
 
+The CAR authors report an increase from 63.21% to 66.43% in normalized answer accuracy on FinQA with non-thinking Qwen3-8B. Its draft, diagnostic and repair limits are 512, 256 and 384 generated tokens, respectively. The CAR row in Table 1 uses ODA-Fin-RL-8B, executable DSL answers and calibration fitted for this financial adaptation. The fitted gate requests zero repairs on our archived panels, so Section 3.3 also reports a draft-only cost replay. [CAR protocol and Table 2](https://arxiv.org/html/2611.05166v1#S6.SS1) · [Decoding configuration](https://arxiv.org/html/2611.05166v1#A5.SS1)
+
 ## 3. Results
 
 ### 3.1 Scale alignment changes which executable programs score correctly
@@ -58,14 +60,16 @@ Table 1 reports the original 3,000-example adapter and corresponding frozen gate
 | --- | ---: | ---: | ---: | ---: |
 | Compact cascade | **867** | **2.190** | 621 | **0.831** |
 | DeepSeek direct | 766 | 2.236 | 598 | 0.986 |
-| CAR | 634 | 9.468 | 505 | 4.835 |
+| CAR (DSL adaptation) | 634 | 9.468 | 505 | 4.835 |
 | BudgetVerify–GBM | 634 | 4.399 | 510 | 2.318 |
 | BudgetVerify–TabFM | 634 | 4.399 | 517 | 2.489 |
 | Cascade Routing | 806 | 6.344 | 604 | 2.124 |
 | Qwen → DeepSeek | 801 | 4.110 | **626** | 2.034 |
 | DeepSeek → Qwen | 802 | 2.511 | 613 | 1.121 |
 
-Figure 2 evaluates both axes on the same questions with complete token records. Paired report-level resampling with simultaneous adjustment across the comparison family supports joint gains in accuracy and token use over six baselines on FinQA and over CAR and both BudgetVerify variants on TAT-QA. On FinQA, the comparison with direct DeepSeek supports an accuracy gain of 4.62 to 12.28 percentage points, with a token-savings interval of −81 to 163 tokens per question. On TAT-QA, the compact cascade answers five fewer questions than Qwen-to-DeepSeek and uses 59.2% fewer tokens. The adjusted accuracy difference ranges from −4.69 to 3.29 percentage points, and the same-question token savings range from 1,455 to 1,910 tokens per question. Scores from published DCRC and Phi-3-Medium experiments provide additional accuracy references under their own training and scoring protocols. [Full paired evidence](README.md#已有官方全量结果) · [DCRC](https://arxiv.org/html/2605.31064v1#S4.SS1) · [Phi-3-Medium evaluation](https://aclanthology.org/2024.findings-emnlp.617/)
+Figure 2 evaluates both axes on the same questions with complete token records. Paired report-level resampling with simultaneous adjustment across the comparison family supports joint gains in accuracy and token use over six baselines on FinQA and over CAR and both BudgetVerify variants on TAT-QA. On FinQA, the comparison with direct DeepSeek supports an accuracy gain of 4.62 to 12.28 percentage points, with a token-savings interval of −81 to 163 tokens per question. On TAT-QA, the compact cascade answers five fewer questions than Qwen-to-DeepSeek and uses 59.2% fewer tokens. The adjusted accuracy difference ranges from −4.69 to 3.29 percentage points, and the same-question token savings range from 1,455 to 1,910 tokens per question. [Full paired evidence](README.md#已有官方全量结果)
+
+Published systems reach higher accuracy under their evaluation protocols. DCRC's DSA-7B reports 84.66% on FinQA Test after training on FinQA and ConvFinQA, with a 1% numerical tolerance. Adding a 1% tolerance to our frozen FinQA results while retaining our execution and scale rules yields 875 of 1,147 correct (76.29%). Phogat et al. report 93.03% for a fine-tuned Phi-3-Medium on the same 718 TAT-QA arithmetic questions, using executed Python answers and their numerical answer matcher. These are published accuracy references. Table 1 measures paired accuracy and cost under our shared evaluation. [DCRC experimental settings and Table 1](https://arxiv.org/html/2605.31064v1#S4.SS1) · [Phogat et al., Table 2](https://aclanthology.org/2024.findings-emnlp.617.pdf#page=7) · [FinQA tolerance sensitivity](README.md#已有官方全量结果)
 
 ![Matched strict accuracy and inference token use](figures/accuracy_cost.png)
 
