@@ -106,6 +106,8 @@
 
 将 TAT-QA 两路均限制在 760,927 个实付 tokens，先扣除全量本地生成成本，再沿各自冻结的风险排序取能支付的最长接管前缀。单答接管 92 次，答对 625 道。四采样接管 53 次，答对 616 道，用量 760,129 tokens，下一次已超出上限。单答相对四采样为 R12/H3，报告簇配对 95% 区间为 [+0.14, +2.51] pp。单答本地少用 57,304 tokens，给教师接管留下更多预算。另固定每库都接管 92 次时，单答为 625 道，四采样为 622 道，区间跨零。见 GB10 `analysis/confidence_official_replay_v1/fresh_single_tatqa_equal_total_tokens_v1.{py,json}`。
 
+把该对照扩展到两臂均有完整计费的 661,346–763,243-token 范围。沿冻结风险排序逐一复算 119 个实际成本跳点，单答在每个预算上多答对 7–12 题。按报告簇共同重采样构造整条差值曲线的同时 95% 置信带，只有 661,346–666,625-token 的低预算段下界高于零。在 760,927 tokens 时同时区间为 [−0.36, +2.87] pp。763,243 是单答第 94 次接管的累计用量，第 95 次缺同提示回执，曲线在此截断。该结果保留原适配器、实际接管费用与逐题严格评分，端到端时延另测。见 GB10 `analysis/confidence_official_replay_v1/fresh_single_tatqa_equal_total_tokens_curve_v1.json`，由上段脚本加 `--curve` 复算。
+
 FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采窗口结束后释放校内网关。按原 3,000 题适配器及两库合计 346 次接管的固定名单，即使剩余 23 道都答对，FinQA 单答也至多为 865/1,147，四采样为 867/1,147。此上界只限定 FinQA 的准确率点估计，确切分数和用量待补齐。见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/summary.json`。
 
 FinQA 剩余 23 条回执的补采监听已重新绑定现役 TRAIN194 交接。它在 TRAIN194 结束、正式对标恢复后，核对实际 900 秒预冷进程和最新温控回执，只在每次预冷的前 240 秒、校内网关空闲时启动单在途补采。上游转发限时 110 秒，OpenCode 子进程可能等待 500 秒，因此为调用收尾及账本释放保留至少 160 秒余量。沿用冻结的题目、提示、模型及原账本。状态见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/post_probe_window_status.json`。
