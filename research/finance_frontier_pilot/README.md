@@ -155,6 +155,8 @@ FinQA 对七条基线的配对准确率差区间均高于零，共同计费用�
 
 对八臂计费完整的同一批题，以报告为单位配对重采样 10,000 次，逐对给出准确率和每题 token 差的 95% 联合置信区域。FinQA 的 1,136 题来自 377 个报告，对七条基线中六条同时支持准确率提升和用量下降；对 DeepSeek 直跑的用量差区间为 [−132, 54] tokens／题。TAT-QA 的 715 题来自 277 个报告，对 CAR 和两条 BudgetVerify 同时支持两轴改善；对作者版 Cascade 的准确率差区间为 [−0.71, 5.29] pp。对固定 Qwen→DeepSeek，准确率差区间为 [−3.67, 2.27] pp，同时每题节省 1,521–1,857 tokens。此处采用原 3,000 题适配器回执。分析与结果见 GB10 `analysis/fresh_vs_archives_v1/joint_accuracy_token_ci_v1.{py,json}`（Python 3.12.3），同目录 `joint_accuracy_token_ci_v1_figure.{pdf,png}` 为英文论文图。
 
+同一共同计费集的全比较家族复算，在库内对七条基线的准确率与用量差做联合报告簇重采样，再跨两库校正。FinQA 仍有六条基线同时支持更高准确率和更低用量；对 DeepSeek 直跑的用量差区间含零。TAT-QA 仍只有 CAR 与两条 BudgetVerify 同时得到两轴支持；对作者版 Cascade 的准确率差区间为 [−1.83, +6.30] pp，对固定 Qwen→DeepSeek 为 [−4.69, +3.29] pp。前沿全家族结果见 GB10 `analysis/fresh_vs_archives_v1/joint_accuracy_token_family_v1.{py,json}`。
+
 外部准确率参照 DCRC 的 DSA-7B 在 FinQA 测试集报告 84.66%，采用 FinQA 与 ConvFinQA 训练集及 1% 容差。原文给出了训练和评分描述，本次未找到可取得的作者权重、逐题预测或评分实现。本项目固定的 1,147 题级联输出在原尺度处理之上仅加 1% 相对容差时为 875/1,147（76.29%）。这一敏感性复算用于核对量级。正式同口径比较仍用上表的严格执行分和同题用量。[DCRC 原文 §4.1 与表 1](https://arxiv.org/html/2605.31064v1#S4.SS1)
 
 TAT-QA 同样有更高的外部准确率参照。Phogat 等在官方 Dev 的 718 道算术题上，出版版表 2 报告微调 Phi-3-Medium 为 93.03%，预印本对应单元为 93.73%。采用出版版数值。其答案比较沿用 0.1% 相对容差与尺度归一的数值评分；Harsha 等在同一子集报告真实训练 93.03%、合成训练 90.80%，原文给出 Python 程序执行流程。尚未定位能把这些结果重评分到本项目严格执行口径的作者适配权重或逐题输出。三篇 PDF、全文及 RIS 已纳入 GB10 文献库。[Phogat 等，Findings 2024](https://aclanthology.org/2024.findings-emnlp.617/) · [数值评分 §4.1](https://arxiv.org/html/2311.14722v1#S4.SS1) · [Harsha 等，FinNLP 2025](https://aclanthology.org/2025.finnlp-1.7/)
@@ -436,6 +438,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 旧六槽已验收两库各 96 题，与现役四槽的重叠为 FinQA 64、TAT-QA 32 道，题序、臂序、模型、门控和评分一致。两轮并发、温控准入、运行器与传输配置存在差异。交叠题上，DeepSeek 直跑的平均墙时分别从 53.42 变为 145.72、从 46.39 变为 13.31 秒／题，紧凑级联从 20.20 变为 34.63、从 9.58 变为 5.52。历史六槽作为单独的运行条件对照，四槽主表继续接续已验收的 64／32 道。此处墙时按各臂全部同题计，两次运行八臂均完整计费的同题数为 59／32。见 GB10 `analysis/joint_pareto_k4_bounded_v3/match_k6_k4_prefix_operating_conditions_v1.json`。
 
 在这 64 道 FinQA 和 32 道 TAT-QA 交叠题中，四槽下紧凑级联对 DeepSeek 直跑的逐题墙时中位数分别为 4.47 对 157.18 秒、3.27 对 10.57 秒，逐题更快 53/64 和 29/32。旧六槽也更快 56/64 和 30/32。四槽第 90 百分位为 90.14 对 253.22 秒、8.89 对 19.60 秒。两套运行条件单列，倍数按各自样本解释。复算见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_finqa64_tatqa32_latency_distribution_v1.{py,json}`。
+
+四槽 v3 的冻结计划明确按每四题排空。已从两份计划和原回执重导当前 FinQA64／TAT-QA32 的表和图，更正旧图的 `rolling` 调度标签。主表 16 行的其他字段逐项一致，配对 TSV 逐字节一致。TAT-QA 目前只有一块，墙时报告点估计。校正产物见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_finqa64_tatqa32_drained_groups_v1/`。
 
 复核上述回执的教师调用计时，FinQA 上送 15/64 道，单次续做平均 78.23 秒，摊到总前缀为 18.33 秒每题。TAT-QA 上送 3/32 道，对应 5.17 秒每次、0.49 秒每题。Qwen4-35B-A3B 可作为本地接管候选，先固定 8B、候选、上送名单和执行评分，比较同题净救回、单题时间、每批实耗与成本。8B 和新模型共驻时核对内存与温控；若采用两阶段批处理，单列切模与等待，只用实测端到端时间评价部署。正式八臂对标沿用各法冻结权重。新模型部署由独立对话维护。[Qwen4 模型卡](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [单台 GB10 公开实测](https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark#nvfp4-on-vllm-mtp1)
 
