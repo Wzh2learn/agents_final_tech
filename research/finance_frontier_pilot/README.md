@@ -511,6 +511,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 三轴共同计费表使用全部八臂均有完整计费的同题。补充表逐对使用该两臂均计费完整、且无已识别传输失败的同题。FinQA 紧凑级联与 DeepSeek 直跑在该口径下有 64 题，分别正确 50／46、使用 124,314／134,258 tokens、平均 34.63／145.72 秒。另对所有验收题计算含实际回退的准确率和墙时区间，分别按报告簇和计时块重采样。当前 FinQA 仅两块、TAT-QA 仅一块。两张补充表随验收自动导出。见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_delivery_intervals_finqa64_tatqa32_v1.json`。
 
+全组的三轴同时区间在相同八臂完整计费题上估计。准确率和用量按报告簇重采样，墙时按整批计时分片重采样，跨七条基线及两个数据集的三类指标校正。现有 FinQA 60 题及 TAT-QA 32 题的点估计均优于各自七条基线。校正后 FinQA 仅对 BudgetVerify–GBM 的三轴数值区间均高于零，墙时只有两块，属于前缀结果。TAT-QA 只有一块，暂不估计墙时区间。复算逐条对齐已发布点估计，脚本默认要求两库官方全集。见 GB10 `analysis/joint_pareto_k4_bounded_v3/paired_three_axis_family_v1.{py,json}`。
+
 在尚未整块验收的 TAT-QA 第 33–64 题中，用冻结门控、编译器和评分器从已落盘回执复算，紧凑级联为 25/32，DeepSeek 直跑现场为 5/32。26 道 HTTP 502 均有早期六槽同题的成功回执，其中 22 道严格正确且可执行。两批的题面、模型、推理参数、编译和评分一致，OpenCode 系统消息里的工作目录和日期有变化。只用历史评分替换这 26 道时，DeepSeek 直跑为 27/32，其他 6 道仍用本次结果。这项敏感性分析单列准确率，现场正式结果仍由整块验收决定。见 GB10 `analysis/joint_pareto_k4_bounded_v3/tatqa_direct_outage_{archive_screen,accuracy_replay}_v1.{py,json}`。
 
 同批 CAR 的 64 条原始回执已落盘。逐条重建原提示和原始回执后，32 道题的首答经公共编译由 20 到 21 道严格正确。22 次诊断交付了完整五项判断，另外 10 次达到输出上限。32 道的冻结预期修订收益均为零，未触发修订，诊断实际消耗 130,722 tokens。该单臂复算与整块八臂验收分别记录。见 GB10 `analysis/joint_pareto_k4_bounded_v3/tatqa_33_64_car_receipt_replay_v1.{py,json}`。
