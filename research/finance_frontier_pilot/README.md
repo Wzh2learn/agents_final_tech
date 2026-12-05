@@ -577,7 +577,7 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 前三个已验收分片（FinQA 两块、TAT-QA 一块）逐臂加总，策略分组运行耗时 55,208 秒，组前温控检查和等待 32,334 秒，占两项合计的 36.9%。紧凑级联占策略运行时间的 2.5%，CAR、作者级联和两个 BudgetVerify 版本合计占 67.5%。该口径解释整批对标耗时，逐题部署延迟仍取各策略的在线回执。复算见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_64_32_collection_duration_v1.{py,json}`。TAT-QA 达到 64／96 题时，由文件事件触发导出三轴图、配对表及等用量 Risk 回放。若在 64 题交接给 TRAIN194，恢复正式对标后由 `post_handoff_milestones_v1.py` 接续原导出器，防止遗漏 96 题的验收事件。
 
-12 月 6 日 05:42，FinQA 第三块运行中可用内存短时跌破 32 GiB，守护器停止本地 8B。两条作者级联的本地请求随后达到 500 秒超时。该块 32 道无完整八臂配对，延续原计费保留 55 次校内请求及失败轨迹。05:52 已确认 27B 就绪和原队列退出。新进程通过原租约和预约预检，先启动既定的 16 题预填充对照及两臂取数配对，随后按原协议继续 `finqa 64 64`。保护阈值照常执行。短时内存下降的来源尚未定位。见 GB10 正式 `shards/00002/collection.json` 和现役研究目录 `training/coordinate_operands_v1/local_controls_status.json`。
+12 月 6 日 05:42，FinQA 第三块运行中可用内存短时跌破 32 GiB。保护脚本主动停止 8B 容器，Docker 记录退出码 137 和 `OOMKilled=false`。两条作者级联的本地请求随后达到 500 秒超时。该块 32 道无完整八臂配对，原账本保留 55 次校内请求及失败轨迹。05:52 确认 27B 恢复。计划的本地对照曾因缺少温控脚本入口变量在首个模型调用前退出，正式队列于 06:08 按原协议接续 `finqa 64 64`。新容器与中断前的镜像、权重和推理参数一致。06:55 宿主可用内存约 82.5 GiB，新容器未记录 OOM 事件。独立对照已在补齐入口变量后通过温控预检，后续在 FinQA 128 题验收后的安全窗口交接。两臂训练启动前的载体验证通过，数字与坐标臂分别有 10,676 和 9,792 个监督 tokens。短时内存下降的来源仍未知，事件监听在再次触发保护时采集内存及进程快照。见 GB10 正式 `shards/00002/collection.json` 和现役研究目录 `training/coordinate_operands_v1/{local_controls_after_memory.log,local_controls_with_bound_guard.preflight.jsonl,formal_memory_pressure_v1.py}`。
 
 06:08，预填充入口因缺少 `GB10_THERMAL_GUARD_SCRIPT` 在首个请求之前退出。正式预约已从 FinQA 偏移 64 接续，图表导出已绑定实际新进程，单答等预算补采在预冷窗口内从 16 增至 20 条可用回执。已补齐热保护脚本路径，通过监督器子进程实际检查脚本和 hold 文件两项配置，并重新排入 FinQA 验收 128、TAT-QA 验收 64 后的安全交接。见 GB10 `training/coordinate_operands_v1/local_controls_with_bound_guard_status.json` 及 `analysis/joint_pareto_k4_bounded_v3/follow_coordinate_resume_v1.py`。
 
