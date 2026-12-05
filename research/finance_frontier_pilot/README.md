@@ -508,6 +508,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 同样的四候选预算也在两库官方全集的原短程序与短规划适配器回执上复算。遍历固定取两条普通候选及两条短规划候选的 36 种索引组合，正确候选覆盖平均由 FinQA 871→880.14、TAT-QA 622→625.06。按原置信度规则选答，正确数平均由 821→820.33、604→598.56，TAT-QA 的所有组合均低于原始 604。候选略有互补，原选答规则无法兑现这部分增量，正式运行继续沿用单适配器。混采复算没有新增请求，也未测量混采预填充或墙时。见 GB10 `analysis/operand_planning_official_v1/mixed_four_candidates_replay_v1.{py,json}`。
 
+对同一批 2+2 候选仅改规划侧的置信度读法，去掉已对齐到字节的规划前缀。在两侧均可执行、仅规划侧有正确候选的组合中，TAT-QA 误选普通侧的比例由 559/614 降至 206/614。仅普通侧有正确候选时，误选规划侧由 1/587 增至 197/587。FinQA 的对应比例为 90.3%→33.1% 和 1.8%→39.4%。TAT-QA 混采平均正确数由 598.56 到 604.00，追平纯普通四候选，FinQA 由 820.33 到 818.47，低于纯普通四候选的 821。两库掩去前缀相对原混采的报告簇配对区间均跨零。36 种组合先在题内合并，仅用既有回执，不测混采部署墙时。见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/mixed_view_answer_only_cross_suppression_v1.{py,json}`。
+
 恢复上下文先查已有回执。GB10 实验根目录为 `~/wzh/research_evidence/finance_frontier_joint_compact_20261127_v1/`。试跑查 `serving/queued_joint_timing_uniform_thermal_v4_k4_isolated_control/joint_timing_tatqa_k4_bounded_thermal_v3/{pid,status,exit.status}`，训练对照及全量接续查 `serving/official_k4_bounded_thermal_v3/`。运行中沿用原进程。队列异常退出时核对温控、27B 恢复和网关后，从已验收前缀接续。
 
 1. **在单臂内排空后复查温度。** 原四槽首块在加载后冷却 302 秒至 48.7°C。Author Cascade 入场为 55.3°C，运行约 5 分 35 秒后触发热停。新版每臂至多四题一组，排空后再检查温度并按 300 或 900 秒冷却，仍需连续 180 秒达标。两库保持相同准入规则，冷却另计，每题计时从该题实际提交开始。下一次试跑验证效果。
