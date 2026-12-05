@@ -122,6 +122,8 @@ FinQA 已补齐 26/30 道缺失的同提示教师回执。在两路用量齐全�
 
 在上述两个教师上限交叉交换本地答案和接管名单。固定同一套本地答案时，换成四采样名单在 FinQA 多答对 5–6 道，在 TAT-QA 少答对 3 道。固定接管名单换本地答案，FinQA 相差 0–1 道，TAT-QA 持平。四个配对差值在两库的报告簇区间均包含零。该复放定位了这一预算点上的分差，实际生成名单的本地开销仍由原生策略承担。见 GB10 `analysis/confidence_official_replay_v1/sampling_factor_fixed_cloud_cap_v1.{py,json}`。
 
+固定四采样的本地答案，拆分两份名单各自独选的题。FinQA 四采样独选 74 道，救回 18、错改 6，单答独选 76 道，救回 11、错改 5。TAT-QA 四采样独选 20 道，救回 1、错改 2，单答独选 25 道，救回 3、错改 1。TAT-QA 单答独选的三项恢复全来自四票一致题。FinQA 单答补入的四票一致题救回和错改各 2 道。这个对照说明，同样允许接管四票一致题，两库的净收益也不同。见 GB10 `analysis/confidence_official_replay_v1/sampling_exclusive_route_value_v1.{py,json}`。
+
 在 FinQA 1,858,061 tokens 和 TAT-QA 760,927 tokens 两个计费齐全的预算点，依次换成本地单答、等接管数下换为单答排名、再用余额增加单答接管。FinQA 的答对数依次变化 −2、+9、+6 道，TAT-QA 为 0、+2、+7 道。两库各增加 39 次接管。固定接管名单时，换本地选答的报告簇区间跨零。FinQA 等调用数的排序增量区间也跨零。交叉格用于归因，部署用量与正式时延仍取各实际策略。见 GB10 `analysis/confidence_official_replay_v1/matched_low_budget_decomposition_v1.{py,json}`。
 
 FinQA 剩余 23 条回执的补采监听已重新绑定现役 TRAIN194 交接。它在 TRAIN194 结束、正式对标恢复后，核对实际 900 秒预冷进程和最新温控回执，只在每次预冷的前 240 秒、校内网关空闲时启动单在途补采。上游转发限时 110 秒，OpenCode 子进程可能等待 500 秒，因此为调用收尾及账本释放保留至少 160 秒余量。沿用冻结的题目、提示、模型及原账本。状态见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/post_probe_window_status.json`。
