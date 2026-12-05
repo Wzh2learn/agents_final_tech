@@ -391,6 +391,8 @@ GB10 的 `fixed_update_extension_v1/selection_after_train194_v1/` 已用 388 条
 
 尺度读出的 CPU 对照使用 412 个独立 TRAIN 来源，五折分组交叉拟合。带置信度和去掉置信度的两种读出，在训练折外均无正净收益的阈值。两个读出按训练规则锁为全部 KEEP，独立 112 题均为 97/112。已有 C3 公开单位规则为 96/112（R0/H1）。独立面板有 3 道同程序、只改尺度可修题，两个读出的替代尺度排序首选分别覆盖其中 1、2 道。对现有四候选回放，合并精确等价的比例和百分数表示，在两批共 240 道 TRAIN 题均未改变票数或选择。见 `analysis/{scale_keep_set_v1/RESULT.json,ratio_vote_v1/report.json}`。
 
+在相同 TRAIN412 拟合组及与其来源互斥的 TRAIN112 单答、TRAIN96 四采样上，另允许在已选程序末尾乘或除以 100，再枚举合法尺度标签。三组仅换标签的乐观覆盖为 356／100／83，允许末步换算后为 356／100／84，新增的一道来自 FinQA。仅在题干明示百分比时，把等价比例统一写成小数或百分数，两种策略均无恢复，百分数写法在 TRAIN96 错改一道。TRAIN412 锁定保留策略。四采样面板已剔除与拟合组共有来源的 98 道。见 GB10 `analysis/scale_keep_set_v1/terminal_percent_reexpression_v1.{py,json}`。
+
 将同一条 TRAIN 定义的比例等价规则用于原 3,000 题权重的两库官方四采样回执。FinQA 1,147 题中有 5 题出现比例与百分数的精确等价值，仅 3 题的最大票数变化。TAT-QA 718 题未出现此类等价值对。两库的选答及严格分完整复现为 813、592，冻结 .2 门控的 249、97 道接管题也逐题一致。这一全量事后诊断使用已存回执，零新增推理。见 GB10 `analysis/ratio_vote_v1/official_replay.json`。
 
 重放 1,800 个 TAT-QA TRAIN 参考程序并遍历合法尺度，630 个被修正的标注尺度全部无法通过官方评分，14 个具备多个通过尺度的程序结果均为零。复用两批共 240 道 TRAIN 题的首答与四采样，分歧时用贪心结果补位的两个规则均未增加正确数。在官方冻结级联保留的 67 道本地错题中，仅 1 道已有同值且严格正确的替代尺度候选，有 46 道遍历四候选及全部合法尺度均错。见 `analysis/{scale_keep_set_v1/train_target_equivalences,compare_sample_counts_v1/greedy_anchor_train}.json`。
