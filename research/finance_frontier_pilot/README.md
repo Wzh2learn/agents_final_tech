@@ -237,6 +237,10 @@ Phogat 等的表 5 固定 1,500 道训练题，将其中 500 道 FinQA 换成 TA
 
 FinAgent-RAG 作者于 2026 年 7 月 5 日撤稿，指出实验设计错误影响结果效度。其分数、延迟和费用退出对标。GB10 文献库保留原版用于查证，并更新撤稿状态、索引及 RIS。上述两份新增 PDF 及可搜索全文已归入现有文献库。[FinAgent-RAG 撤稿声明](https://arxiv.org/abs/2605.05409v2)
 
+Thokal 的 FinNLP 2026 论文在同一 Mistral-7B 配置中对照固定的乘除 100 规则。FinQA 数值 Dev 873 题下降 21.31 pp，TAT-QA 算术 718 题上升 4.32 pp，评分使用 5% 相对容差。与本稿最接近的是规则在不同输出分布中的得失。本稿进一步以同训练样本、同算式比较尺度监督，并与固定的条件除法规则配对。原版及全文已存 GB10 `analysis/related_work_v1/thokal_finnlp_2026_dvl.{pdf,txt}`。[FinNLP 出版版 §§3–6](https://aclanthology.org/2026.finnlp-1.16.pdf)
+
+一份 OpenReview 匿名稿的 Table 3 给出 GPT-5 Codex CLI 在 FinQA Test 1,147 题上的 85.38%。其指标合并了数值归一和模型裁判认可的精确或近似答复。该稿另用 TAT-QA Test 1,663 题，并在 DocMath-Eval 测量工具影响的迭代效率。现有论文页面可提供公开参考，逐题可执行结果和双库同条件端到端用量仍待取得。尝试将 PDF 归入 GB10 时服务器返回 403。[OpenReview 原稿，§§4.1–4.2 与 Table 3](https://openreview.net/pdf/8ea5059cee259c037bc5dd1f23ee4764de1c42ae#page=8)
+
 固定 TAT-QA 全量 718 题的两套既有提交，对双方同时把预测和参考按各自声明的尺度转换，再按 0.1% 相对容差计分。紧凑级联与 Qwen→DeepSeek 在官方严格评分下为 621／626，数值评分下为 598／601（紧凑级联逐题胜 30、负 33，报告簇配对差 −0.42 pp，95% 区间 [−2.77, 1.95]）。采用任一计分通过的诊断并集时双方为 628／628，逐题各胜 34 道。两条独立强模型首答的官方／数值分数分别为 Qwen 590／566、DeepSeek 598／573。所有复算保留原生成、选答、回退和未执行分母。见 GB10 `analysis/fresh_vs_archives_v1/tatqa_paired_tolerance_cascade_v1.{py,json}`。
 
 固定现役全部 1,865 个最终程序，把各评分口径下的尺度乘数编入最后一步并提交空尺度。追加乘法分别触及 FinQA 100 题、TAT-QA 403 题，所有程序仍可执行。FinQA 持平于 867，TAT-QA 由 621 降至 604（R0/H17）；先将原终值按两位小数舍入再乘尺度系数的离线复算恢复全部 17 道。尺度声明承载的评分语义包括舍入顺序，当前方法保留显式尺度。见 `analysis/fresh_vs_archives_v1/base_unit_program_replay_v1.{py,json}`。

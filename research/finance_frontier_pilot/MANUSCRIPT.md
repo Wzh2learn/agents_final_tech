@@ -48,6 +48,8 @@ A fixed inference-time rule that drops all predicted percent labels raises the o
 
 On the 145 questions without a detected match to published ODA post-training data or logged project sources, the original arm, the conditional rule, and the aligned model score 90, 113, and 120. The aligned model gains eight and loses one against the rule (+4.83 percentage points, paired 95% interval [0.00, 11.11]). Numeric tolerance leaves the seven-question difference unchanged. [Source-screened scale results](README.md#联合紧凑主力实验)
 
+Thokal finds opposite effects from applying two fixed factor-of-100 rules to the same Mistral-7B configuration on FinQA and TAT-QA, using a 5% numeric tolerance. Our comparison changes training scale targets while holding the reference programs and training data fixed, and measures the residual benefit over a conditional rule on executable outputs. [Thokal, FinNLP 2026, §§3–6](https://aclanthology.org/2026.finnlp-1.16/)
+
 ### 3.2 Shared prefill makes four samples affordable, while voting leaves a coverage gap
 
 On four-worker local inference, four samples increase prompt-prefill work from 1,504,530 to 1,533,528 tokens on FinQA and from 584,858 to 603,128 on TAT-QA. These are engine counters for executed requests. Batch wall time increases by 19.9% and 26.0%, respectively. The four branches share most prompt-prefill work, and about three-quarters of additional engine tokens come from generation.
