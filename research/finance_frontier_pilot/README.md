@@ -582,6 +582,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 12 月 4 日复查 BudgetVerify 是否能共用原生执行。在冻结的两库全量存量回执上，GBM 与 TabFM 的选档分别一致 1,147/1,147、676/718。六槽独立实跑则分别一致 96/96、90/96，其中同档题仍有 16、18 道严格可执行判定不同，且同档逐题墙时的平均绝对差为 68.49、67.48 秒。六块中的两个 BudgetVerify 臂总共消耗 4.39 小时，约占八臂采集总墙时的 23.4%。冻结规则可复用拟合产物，正式准确率与在线墙时继续来自各臂自己的回执。
 
+四槽 v3 已验收前缀的 96 对 Low 用户提示与 OpenCode 请求绑定逐题一致。FinQA 64 题两臂均选 Low，重复生成导致 9 道严格可执行判定不同（GBM 独对 4、TabFM 独对 5）。TAT-QA 有 31 题同选 Low，其中 6 道正误不同。两库合计 192 个 Low 调用记录 675,859 tokens，OpenCode 调用耗时累加为 9.81 小时。该累加包含并行调用，整批耗时另计。复用固定草稿适合检验分类器选档，基线各自部署时仍计入完整生成成本。见 GB10 `analysis/joint_pareto_k4_bounded_v3/budgetverify_matched_low_drafts_v1.{py,json}`。[BudgetVerify 固定档位回执协议](https://arxiv.org/html/2609.33052v1#S4.SS1)
+
 两库全量按同一权重、端口、门控和温控指纹采集。双块入口只接受两个完整相邻块。从零开始时，FinQA 先做 17 对，再在偏移 1088 和 1120 分别单跑 32、27 题；TAT-QA 做 11 对，在 704 单跑 14 题。尾块仍传 `--cases 32`，由官方分母截短。已有试跑仅在指纹一致时续采。全量导出用同一工作树的 `plot_frontiers.py --joint-pareto FINQA_NAMESPACE TATQA_NAMESPACE --output OUTPUT`，由驱动核对两库完整分母。
 
 v3 全量续采入口在 `research/finance-k4-source-window`。首块验收后，在该分支的 `research/finance_frontier_pilot/` 下以 `FINANCE_K4_BOUNDED_ADMISSION=1 FINANCE_K4_CLOUD_AWARE_ADMISSION=1 bash run_official_k4_gb10.sh --check STUDY LABEL FINQA_NAMESPACE TATQA_NAMESPACE` 查看下一块。两库命名空间为 `joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v3`。入口逐次核对权重、门控、题序、新容器回执、完整分片和 27B 恢复，再复用已验收回执。两库收齐后导出八臂三轴对比，以及等接管数和等成本 Risk。
