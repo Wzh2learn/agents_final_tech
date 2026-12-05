@@ -553,6 +553,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 12 月 6 日 05:42，FinQA 第三块运行中可用内存短时跌破 32 GiB，守护器停止本地 8B。两条作者级联的本地请求随后达到 500 秒超时。该块 32 道无完整八臂配对，延续原计费保留 55 次校内请求及失败轨迹。05:52 已确认 27B 就绪和原队列退出。新进程通过原租约和预约预检，先启动既定的 16 题预填充对照及两臂取数配对，随后按原协议继续 `finqa 64 64`。保护阈值照常执行。短时内存下降的来源尚未定位。见 GB10 正式 `shards/00002/collection.json` 和现役研究目录 `training/coordinate_operands_v1/local_controls_status.json`。
 
+恢复进程已重新接上单答等预算补采与三轴图表导出。原 30 题补采清单中 16 条已有可用教师回执，余下 14 条只在正式续跑的预冷窗口内沿用原网关准入补采。图表复用已验收的两库各 64 题，并在后续成对验收边界重新生成。两个监听器已通过实际数据预检，等待恢复进程发布新的正式 PID。见 GB10 `analysis/joint_pareto_k4_bounded_v3/follow_coordinate_resume_v1.py`。
+
 复核上述回执的教师调用计时，FinQA 上送 15/64 道，单次续做平均 78.23 秒，摊到总前缀为 18.33 秒每题。TAT-QA 上送 3/32 道，对应 5.17 秒每次、0.49 秒每题。Qwen4-35B-A3B 可作为本地接管候选，先固定 8B、候选、上送名单和执行评分，比较同题净救回、单题时间、每批实耗与成本。8B 和新模型共驻时核对内存与温控；若采用两阶段批处理，单列切模与等待，只用实测端到端时间评价部署。正式八臂对标沿用各法冻结权重。新模型部署由独立对话维护。[Qwen4 模型卡](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [单台 GB10 公开实测](https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark#nvfp4-on-vllm-mtp1)
 
 本地教师的小试已绑定 TRAIN 面板上的 36 道现行接管题（FinQA 14、TAT-QA 22）及其同提示 DeepSeek 原始回执。现行本地为 16/36，DeepSeek 接管后为 21/36（救回 9、错改 4），教师共用 75,001 tokens，逐请求 OpenCode 耗时中位数为 8.20 秒。直接重放入口保留原消息及采样参数，评分使用同一本地输出和执行合同，计时与旧教师的模型服务耗时配对。独立 Hard112 部分仅 11 道，其中 FinQA 2 道，本试用于决定是否扩大同题验证。入口已通过离线回执核验及模拟传输检查，新教师尚未调用。见 GB10 `analysis/train_full_teacher_v1/{local_takeover_train36_frozen_v1.json,replay_local_takeover_train36_v1.py}`。
