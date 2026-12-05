@@ -175,6 +175,10 @@ TAT-QA 同样有更高的外部准确率参照。Phogat 等在官方 Dev 的 718
 
 Phogat 等的表 5 固定 1,500 道训练题，将其中 500 道 FinQA 换成 TAT-QA 后，Phi-3-Medium 的 TAT-QA 准确率由 85.79% 升至 88.16%，FinQA 由 74.71% 降至 72.44%。TAT-QA 单库 4,878 题的 93.03% 对应 **70.96% FinQA**。本项目比较共享主力时同时报告两库效果，来源对照匹配更新次数和操作链，以检验同数据量下的实际增量。[Phogat 等，表 5](https://aclanthology.org/2024.findings-emnlp.617.pdf#page=7)
 
+12 月 5 日核对近期效率和验证工作。FinVerify 用两库各 600 道 Dev 题核验 Claude Haiku 4.5 的固定候选，其 81.6%／90.0% 是排除弃权的核验决策准确率。Thinking Costs Tokens 用两库各 500 道筛选多步题，在同一 GPT-5.4 mini 上观察到单答与验证搜索在 1,000–1,500 输出等价 tokens 间反转，输入 token 按价格比折算。Exstill 报告单次采样的金融准确率，未说明两库划分和执行评分，延迟由答对样例的输出长度和解码速率折算，其中芯片速度为流片前估算。这三项用于讨论验证、预算和部署开销。两库同条件三轴主表继续使用可逐题配对的运行回执。[FinVerify §4–5 及表 5](https://arxiv.org/html/2611.20423v1#S4) · [Thinking Costs Tokens §3–4](https://arxiv.org/html/2608.27506v1#S3) · [Exstill 表 21–22](https://arxiv.org/pdf/2611.18859#page=60)
+
+FinAgent-RAG 作者于 2026 年 7 月 5 日撤稿，指出实验设计错误影响结果效度。其分数、延迟和费用退出对标。GB10 文献库保留原版用于查证，并更新撤稿状态、索引及 RIS。上述两份新增 PDF 及可搜索全文已归入现有文献库。[FinAgent-RAG 撤稿声明](https://arxiv.org/abs/2605.05409v2)
+
 固定本项目 718 个已执行的最终答案，按预测与参考各自声明的尺度转换，再用 0.1% 相对容差比较。官方 EM 得 621 题，数值比较得 598 题（相对官方 R7/H30）。两种口径任一通过的并集为 628/718，较官方增加 0.97 pp。该复算只替换评分，保留既有生成、选答和接管记录。GB10 `analysis/fresh_vs_archives_v1/tatqa_phogat_tolerance_replay_v1.{py,json}`。
 
 固定现役全部 1,865 个最终程序，把各评分口径下的尺度乘数编入最后一步并提交空尺度。追加乘法分别触及 FinQA 100 题、TAT-QA 403 题，所有程序仍可执行。FinQA 持平于 867，TAT-QA 由 621 降至 604（R0/H17）；先将原终值按两位小数舍入再乘尺度系数的离线复算恢复全部 17 道。尺度声明承载的评分语义包括舍入顺序，当前方法保留显式尺度。见 `analysis/fresh_vs_archives_v1/base_unit_program_replay_v1.{py,json}`。
