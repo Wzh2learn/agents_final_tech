@@ -132,6 +132,8 @@ FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采�
 
 在同一 98 道训练开发难题中，37 道原四候选全错。相同采样种子的短规划已生成 7 道新正确候选，公开证据约束下的离线操作数替换可构造 4 道，交集为 2 道。其中 2 道是短规划也未覆盖的题，4 道中有 3 道原先四次一致却答错。常规 TAT-QA 另有 1 道仅由离线替换覆盖。结果支持单独做原生证据提示对照。离线替换使用评分确认候选，2 条路线的并集不作部署结果。见 GB10 `analysis/compare_sample_counts_v1/hints_planning_orthogonality_train194_v1.{py,json}`。
 
+对这 98 道相同种子的普通与短规划请求再按生产选答规则复算。四候选覆盖为 58→63（新增 7、失去 2），生产选答为 51→54（救回 6、错改 3），原多数选答为 47→55。新增覆盖的 7 道里有 6 道原候选换遍合法尺度仍错，生产选答采用其中 3 道。另 3 道最终恢复发生在两臂均有正确候选的题上。后续证据提示回执沿用该逐题拆分，并记录新候选的公开操作数是否与提示中的唯一或歧义位置一致。对齐记录仅反映数值一致性。零新增推理，见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/{paired_candidate_mechanisms_v1.py,archived_planning_mechanisms_hard98_v1.json}`。
+
 在同一批题上，保留全部 573 个候选数字及表格坐标或段落位置，去掉重复的行名、表头和引文，只说明当前提示用到的坐标类型。用现役 ODA 分词器复算，FinQA／TAT-QA 每题平均额外输入由 121.53／100.01 降至 39.22／43.14 tokens，按 16-token 缓存块公式估计的四采样实际新增预填充分别为 38.38／44.25 tokens。FinQA 平均输入增量接近历史约 41 tokens／题的用量余量，整链用量还取决于输出和接管。原定两臂先验证证据能否提高得分，再比较简短位置提示能否保留增量。见 GB10 `analysis/compare_sample_counts_v1/public_operand_hint_pointer_token_cost_v1.json`。
 
 若真实证据提示提高正确候选覆盖，后续可用等长中性占位检验增量是否来自证据内容。已用冻结聊天模板和 ODA 分词器核验 TRAIN194 的全部 194 题，逐题保持提示位置、列表条数及完整输入 token 数相等。占位词不含金融证据。候选材料见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/neutral_equal_token_hints_train194_v1.{json,metadata.json}`，原定在线试验继续用原提示和真实证据两臂。
