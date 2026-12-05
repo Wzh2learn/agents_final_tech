@@ -247,6 +247,8 @@ FinQA 对七条基线的配对准确率差区间均高于零，共同计费用�
 
 外部准确率参照 DCRC 的 DSA-7B 在 FinQA 测试集报告 84.66%，采用 FinQA 与 ConvFinQA 训练集及 1% 容差。原文给出了训练和评分描述，本次未找到可取得的作者权重、逐题预测或评分实现。本项目固定的 1,147 题级联输出在原尺度处理之上仅加 1% 相对容差时为 875/1,147（76.29%）。这一敏感性复算用于核对量级。正式同口径比较仍用上表的严格执行分和同题用量。[DCRC 原文 §4.1 与表 1](https://arxiv.org/html/2605.31064v1#S4.SS1)
 
+以 Inspect Evals 收录的 FinQA 执行器复算同一官方 1,147 题。固定已生成的程序、接管和采纳结果，保留当前表格处理与声明尺度，替换执行器后所有检查过的策略逐题判定一致。只交算式和官方原表给 Inspect 原生评分时，紧凑级联、DeepSeek 直跑、Qwen→DeepSeek、DeepSeek→Qwen 分别为 814、762、800、798。相对直跑领先 4.53 pp，报告簇配对 95% 区间为 [1.68, 7.26]。对两条强模型级联的准确率差区间均跨零。仅把百分比乘法接到算式末尾时本方法为 808 题。保留算式执行后的五位舍入再按声明转换，可恢复其中 58 题，另 1 题依赖表格处理。实验无新增推理与计费。源码与回执位于 GB10 `analysis/related_work_v1/inspect_finqa_66be93f/`。[Inspect Evals 实验记录](https://ukgovernmentbeis.github.io/inspect_evals/evals/finqa/index.html#evaluation-report) · [冻结评分源码](https://github.com/yaokaiy/inspect-finqa/blob/66be93f24467f50f916df6a2149079214a83ba70/src/finqa/scorer.py)
+
 TAT-QA 同样有更高的外部准确率参照。Phogat 等在官方 Dev 的 718 道算术题上，出版版表 2 报告微调 Phi-3-Medium 为 93.03%，预印本对应单元为 93.73%。采用出版版数值。其答案比较沿用 0.1% 相对容差与尺度归一的数值评分；Harsha 等在同一子集报告真实训练 93.03%、合成训练 90.80%，原文给出 Python 程序执行流程。尚未定位能把这些结果重评分到本项目严格执行口径的作者适配权重或逐题输出。三篇 PDF、全文及 RIS 已纳入 GB10 文献库。[Phogat 等，Findings 2024](https://aclanthology.org/2024.findings-emnlp.617/) · [数值评分 §4.1](https://arxiv.org/html/2311.14722v1#S4.SS1) · [Harsha 等，FinNLP 2025](https://aclanthology.org/2025.finnlp-1.7/)
 
 Phogat 等的表 5 固定 1,500 道训练题，将其中 500 道 FinQA 换成 TAT-QA 后，Phi-3-Medium 的 TAT-QA 准确率由 85.79% 升至 88.16%，FinQA 由 74.71% 降至 72.44%。TAT-QA 单库 4,878 题的 93.03% 对应 **70.96% FinQA**。本项目比较共享主力时同时报告两库效果，来源对照匹配更新次数和操作链，以检验同数据量下的实际增量。[Phogat 等，表 5](https://aclanthology.org/2024.findings-emnlp.617.pdf#page=7)
