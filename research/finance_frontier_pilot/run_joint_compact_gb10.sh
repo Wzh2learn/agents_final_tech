@@ -16,6 +16,7 @@ train="$original_train"
 plan_arm=
 semantic_arm=
 operand_arm=
+prefill_request_control=0
 case ${1:-} in
     --hard-adapter)
         shift
@@ -44,6 +45,16 @@ case ${1:-} in
         fi
         shift 2
         train="$study/training/semantic_natural_operand_contrast_run_v1/$operand_arm/run"
+        ;;
+    --prefill-request-control)
+        shift
+        [[ $# == 0 && $panel == "$study/analysis/semantic_pair_extension_v1/panel" ]]
+        if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} || -z ${GB10_THERMAL_HOLD_FILE:-} ||
+                -e ${GB10_THERMAL_HOLD_FILE:-} || -L ${GB10_THERMAL_HOLD_FILE:-} ]]; then
+            echo 'The prefill request control requires the existing thermal supervisor and a clear hold file.' >&2
+            exit 2
+        fi
+        prefill_request_control=1
         ;;
 esac
 restore_status="$train/restore_teacher/status"
@@ -379,6 +390,10 @@ elif [[ ${1:-} == --live-teacher ]]; then
     "$python" -B -u "$driver/live_compact_teacher.py" --live --panel "$panel" --output "$out/live" \
         --base "$base" --serving-profile "$out/serving_profile.json" --serving-profile-sha256 "$profile_digest" \
         --metric-dir "$metric" "$@" >"$out/eval.log" 2>&1
+elif ((prefill_request_control)); then
+    "$python" -B -u "$driver/prefill_request_control.py" --panel "$panel" --output "$out/measurements" \
+        --base "$base" --model "$alias" --serving-profile "$out/serving_profile.json" \
+        --metric-dir "$metric" >"$out/eval.log" 2>&1
 else
     if [[ $plan_arm == planned ]]; then set -- --planned "$@"; fi
     "$python" -B -u "$driver/compact_consensus.py" --panel "$panel" --output "$out/measurements" \
