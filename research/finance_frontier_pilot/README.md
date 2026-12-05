@@ -122,6 +122,8 @@ FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采�
 
 复查两库官方 TRAIN，按题号、报告、表格和 FinQA 公司年份剔除已登记训练、开发与预留来源后，完全未用来源里没有符合上述条件的题对。冻结一份来源与已登记训练分离的开发面板，允许用过的开发表文，含 FinQA 25 对、TAT-QA 32 对。57 对中 53 对涉及至少两处绑定，42 对的两道题均未出现在已登记开发面板中。两题参考程序各自通过官方评分，互换后遍历合法尺度均失败。参考程序仅供评分。该面板用于比较两题都答对和正确候选覆盖，正式全量结果继续独立报告。见 GB10 `analysis/semantic_grounded_operand_holdout_v1/{prepare.py,development_panel/manifest.json}`。
 
+将原 174 组天然对照双向编码为 348 条短程序监督，694 处经核验的取数变化全部对齐到原生 tokenizer。两臂共享正例、训练顺序和 87 次更新。候选臂在每个变化位置临时换入另一问的操作数，只在相同历史前缀下比较该操作数开始分歧的 token。原完整程序和 EOS 仍由普通监督学习，额外对比取各位置平均。CPU 验证证实控制臂与原损失及梯度相同、两臂每微批都只需一次模型前向。尚无训练和推理成绩。见 GB10 `training/semantic_natural_operand_contrast_run_v1/{ENCODING_PROTOCOL.json,slot_objective.py,cpu_check.json}`。
+
 再检查四次一致且遍历合法尺度和固定依赖结构替换都未修复的 11 道 TRAIN 题。TAT-QA 的 8 道中，6 道至少一个候选所缺的参考数值均能在公开表文中唯一定位，当前三条提示分别完整覆盖 3 道、部分覆盖 1 道、未覆盖 2 道。另有 1 道候选已经包含所需数值，用参考结构重组后保持原尺度即可通过，余下 1 道至少缺一个无法在表文中直接定位的参考数值。FinQA 的 3 道均至少缺一个无法直接定位的参考数值。此处只用参考式归因，数值与参考式仅在评分侧使用。零新增推理，见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/residual_graph_operand_train194_v1.{py,json}`。
 
 按原排序展开这 6 道题的缺失数值。前三至前八条均完整覆盖 3 道，前九条覆盖 5 道，另 1 道在排序结果中没有候选。两道新增覆盖中，一道所需的四个数构成同一张表的 2×2 区块，实际名次为 3、5、6、9。用真实分词器复算全部 194 道提示，前三扩到前九带来的平均输入增量为 FinQA 215.19、TAT-QA 172.75 tokens／题。保持现有两臂上限，若需要改进排序，优先在同一输入预算下比较整组证据覆盖，按独立 TRAIN 来源复核。该筛查只验证证据覆盖和输入长度。见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/frozen_hint_rank_headroom_v1.{py,json}`。
