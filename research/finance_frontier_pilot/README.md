@@ -108,7 +108,7 @@
 
 FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采窗口结束后释放校内网关。按原 3,000 题适配器及两库合计 346 次接管的固定名单，即使剩余 23 道都答对，FinQA 单答也至多为 865/1,147，四采样为 867/1,147。此上界只限定 FinQA 的准确率点估计，确切分数和用量待补齐。见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/summary.json`。
 
-已登记 FinQA 剩余回执的补采监听。它在 TRAIN194 结束、正式对标恢复后，核对实际 900 秒预冷进程和最新温控回执，只在每次预冷的前 240 秒、校内网关空闲时启动单在途补采。上游转发限时 110 秒，OpenCode 子进程可能等待 500 秒，因此为调用收尾及账本释放保留至少 160 秒余量。沿用冻结的题目、提示、模型及原账本。状态见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/post_probe_window_status.json`。
+FinQA 剩余 23 条回执的补采监听已重新绑定现役 TRAIN194 交接。它在 TRAIN194 结束、正式对标恢复后，核对实际 900 秒预冷进程和最新温控回执，只在每次预冷的前 240 秒、校内网关空闲时启动单在途补采。上游转发限时 110 秒，OpenCode 子进程可能等待 500 秒，因此为调用收尾及账本释放保留至少 160 秒余量。沿用冻结的题目、提示、模型及原账本。状态见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/post_probe_window_status.json`。
 
 使用同一 TRAIN 阈值，低置信单答再追加四采样，两道门控都触发才调用教师。相对固定单答门控，FinQA 为 852→849，TAT-QA 为 621→622，教师调用分别由 245→177 和 90→69。按两次独立本地请求的记录量计费，总 tokens 反而增加 10.0% 和 8.2%。未验证跨请求缓存，暂不部署二次本地生成。见 GB10 `analysis/confidence_official_replay_v1/greedy_then_consensus_v1.{py,json}`。
 
