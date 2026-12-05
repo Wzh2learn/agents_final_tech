@@ -463,6 +463,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 四槽 v3 的冻结计划明确按每四题排空。已从两份计划和原回执重导当前 FinQA64／TAT-QA32 的表和图，更正旧图的 `rolling` 调度标签。主表 16 行的其他字段逐项一致，配对 TSV 逐字节一致。TAT-QA 目前只有一块，墙时报告点估计。校正产物见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_finqa64_tatqa32_drained_groups_v1/`。
 
+前三个已验收分片（FinQA 两块、TAT-QA 一块）逐臂加总，策略分组运行耗时 55,208 秒，组前温控检查和等待 32,334 秒，占两项合计的 36.9%。紧凑级联占策略运行时间的 2.5%，CAR、作者级联和两个 BudgetVerify 版本合计占 67.5%。该口径解释整批对标耗时，逐题部署延迟仍取各策略的在线回执。复算见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_64_32_collection_duration_v1.{py,json}`。本次 TAT-QA 预约达到验收门槛 64／96 题时，由文件事件触发导出三轴图、配对表及等用量 Risk 回放。
+
 复核上述回执的教师调用计时，FinQA 上送 15/64 道，单次续做平均 78.23 秒，摊到总前缀为 18.33 秒每题。TAT-QA 上送 3/32 道，对应 5.17 秒每次、0.49 秒每题。Qwen4-35B-A3B 可作为本地接管候选，先固定 8B、候选、上送名单和执行评分，比较同题净救回、单题时间、每批实耗与成本。8B 和新模型共驻时核对内存与温控；若采用两阶段批处理，单列切模与等待，只用实测端到端时间评价部署。正式八臂对标沿用各法冻结权重。新模型部署由独立对话维护。[Qwen4 模型卡](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [单台 GB10 公开实测](https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark#nvfp4-on-vllm-mtp1)
 
 本地教师的小试已绑定 TRAIN 面板上的 36 道现行接管题（FinQA 14、TAT-QA 22）及其同提示 DeepSeek 原始回执。现行本地为 16/36，DeepSeek 接管后为 21/36（救回 9、错改 4），教师共用 75,001 tokens，逐请求 OpenCode 耗时中位数为 8.20 秒。直接重放入口保留原消息及采样参数，评分使用同一本地输出和执行合同，计时与旧教师的模型服务耗时配对。独立 Hard112 部分仅 11 道，其中 FinQA 2 道，本试用于决定是否扩大同题验证。入口已通过离线回执核验及模拟传输检查，新教师尚未调用。见 GB10 `analysis/train_full_teacher_v1/{local_takeover_train36_frozen_v1.json,replay_local_takeover_train36_v1.py}`。
