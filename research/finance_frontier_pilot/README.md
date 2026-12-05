@@ -136,6 +136,8 @@ FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采�
 
 对 TAT-QA 官方 718 题的旧全量回执按同样的规则事后配对。同表文、结构、常量和尺度一致，且交换参考程序后两题在五种尺度下均错，得到 56 对（91 道不同题、42 个报告），其中 53 对至少改两处操作数。归档本地选答有 46 对两题均正确，四候选中两题均有正确程序的有 49 对。完整复用另一问的绑定并答对另一问的错候选为 0。固定双模型独对且本地四候选全错的 33 道中，有 5 道进入这类配对。该筛查界定严格配对训练的直接诊断范围，后续用冻结 TRAIN 面板检验其生成收益。见 GB10 `analysis/confidence_official_replay_v1/tatqa_natural_question_binding_coverage_v1.{py,json}`。
 
+从已锁定的 4,000 题 TRAIN 数据验证中间结果引用反例。保留算子、字面操作数和尺度，只把一个引用改为另一个已计算结果，得到了 FinQA 50 个、TAT-QA 158 个来源的可执行负例，换遍合法尺度均错。在独立 TRAIN194 中，原四候选全错的 10 道 FinQA 与 38 道 TAT-QA 里，仅 5 道 TAT-QA 有可替换的中间结果；枚举一处和两处引用替换均未带来超出尺度修复的新增正确候选。保留样本供后续复用，把当前 GPU 实验留给证据取数。见 GB10 `analysis/compare_sample_counts_v1/intermediate_result_binding_train_v1.{py,json}` 和同名前缀的 `_pairs.jsonl`。
+
 再检查四次一致且遍历合法尺度和固定依赖结构替换都未修复的 11 道 TRAIN 题。TAT-QA 的 8 道中，6 道至少一个候选所缺的参考数值均能在公开表文中唯一定位，当前三条提示分别完整覆盖 3 道、部分覆盖 1 道、未覆盖 2 道。另有 1 道候选已经包含所需数值，用参考结构重组后保持原尺度即可通过，余下 1 道至少缺一个无法在表文中直接定位的参考数值。FinQA 的 3 道均至少缺一个无法直接定位的参考数值。此处只用参考式归因，数值与参考式仅在评分侧使用。零新增推理，见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/residual_graph_operand_train194_v1.{py,json}`。
 
 按原排序展开这 6 道题的缺失数值。前三至前八条均完整覆盖 3 道，前九条覆盖 5 道，另 1 道在排序结果中没有候选。两道新增覆盖中，一道所需的四个数构成同一张表的 2×2 区块，实际名次为 3、5、6、9。用真实分词器复算全部 194 道提示，前三扩到前九带来的平均输入增量为 FinQA 215.19、TAT-QA 172.75 tokens／题。保持现有两臂上限，若需要改进排序，优先在同一输入预算下比较整组证据覆盖，按独立 TRAIN 来源复核。该筛查只验证证据覆盖和输入长度。见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/frozen_hint_rank_headroom_v1.{py,json}`。
@@ -155,6 +157,8 @@ FinQA 已采到 7/30 道缺失教师回执，并在首次正式预冷的补采�
 在同一 98 道训练开发难题中，37 道原四候选全错。相同采样种子的短规划已生成 7 道新正确候选，公开证据约束下的离线操作数替换可构造 4 道，交集为 2 道。其中 2 道是短规划也未覆盖的题，4 道中有 3 道原先四次一致却答错。常规 TAT-QA 另有 1 道仅由离线替换覆盖。结果支持单独做原生证据提示对照。离线替换使用评分确认候选，2 条路线的并集不作部署结果。见 GB10 `analysis/compare_sample_counts_v1/hints_planning_orthogonality_train194_v1.{py,json}`。
 
 对这 98 道相同种子的普通与短规划请求再按生产选答规则复算。四候选覆盖为 58→63（新增 7、失去 2），生产选答为 51→54（救回 6、错改 3），原多数选答为 47→55。新增覆盖的 7 道里有 6 道原候选换遍合法尺度仍错，生产选答采用其中 3 道。另 3 道最终恢复发生在两臂均有正确候选的题上。后续证据提示回执沿用该逐题拆分，并记录新候选的公开操作数是否与提示中的唯一或歧义位置一致。对齐记录仅反映数值一致性。零新增推理，见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/{paired_candidate_mechanisms_v1.py,archived_planning_mechanisms_hard98_v1.json}`。
+
+重放这批短规划回执中的终值依赖图，去掉终值未使用的步骤。6 道超出尺度修复的新覆盖里，4 道有同运算依赖图但带符号操作数不同的原候选，另 2 道无法把变化单独归到一个因素。7 道新增覆盖中仅 1 道的所有正确候选都比任一原执行候选有更多活跃步骤。下一批优先测取数改善，并独立核对同值对应的表文来源。见 GB10 `analysis/compare_sample_counts_v1/train194_length_and_residual_20261205/planning_active_program_mechanism_v1.{py,json}`。
 
 在同一批题上，保留全部 573 个候选数字及表格坐标或段落位置，去掉重复的行名、表头和引文，只说明当前提示用到的坐标类型。用现役 ODA 分词器复算，FinQA／TAT-QA 每题平均额外输入由 121.53／100.01 降至 39.22／43.14 tokens，按 16-token 缓存块公式估计的四采样实际新增预填充分别为 38.38／44.25 tokens。FinQA 平均输入增量接近历史约 41 tokens／题的用量余量，整链用量还取决于输出和接管。原定两臂先验证证据能否提高得分，再比较简短位置提示能否保留增量。见 GB10 `analysis/compare_sample_counts_v1/public_operand_hint_pointer_token_cost_v1.json`。
 
