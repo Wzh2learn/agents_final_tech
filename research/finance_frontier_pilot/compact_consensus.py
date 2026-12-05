@@ -390,8 +390,11 @@ def main():
             grouped.setdefault(group, []).append(summary_case)
 
         if hints_by_row is not None:
+            dataset_rows = Counter()
             for index, row in enumerate(public):
-                arms = ('original', 'operand_hints') if index % 2 == 0 else ('operand_hints', 'original')
+                dataset = row['dataset']
+                arms = ('original', 'operand_hints') if dataset_rows[dataset] % 2 == 0 else ('operand_hints', 'original')
+                dataset_rows[dataset] += 1
                 for arm in arms:
                     record(collect((index, row, 4), prompt_arm=arm))
         elif args.workers == 1:
