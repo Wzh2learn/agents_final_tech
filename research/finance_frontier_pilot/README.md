@@ -120,6 +120,8 @@ FinQA 已补齐 26/30 道缺失的同提示教师回执。在两路用量齐全�
 
 分别计量本地引擎与校内教师，在两臂有完整同提示教师回执的共同上限下重放原排序。FinQA 教师上限 459,058 tokens，单答／四采样实际使用 459,058／458,615，得 851／857（四采样减单答区间 [−0.62, +1.70] pp），本地实算 1,534,264／1,652,502 tokens。TAT-QA 教师上限 156,885，实用 156,885／154,159，得 625／622（区间 [−1.25, +0.41] pp），本地实算 604,042／679,616 tokens。本地计算包括实际预填充和解码，两者都按引擎计数直接报告。层级间费用与时延由全链实测另行计量。见 GB10 `analysis/confidence_official_replay_v1/separate_local_cloud_budget_v1.{py,json}`。
 
+在上述两个教师上限交叉交换本地答案和接管名单。固定同一套本地答案时，换成四采样名单在 FinQA 多答对 5–6 道，在 TAT-QA 少答对 3 道。固定接管名单换本地答案，FinQA 相差 0–1 道，TAT-QA 持平。四个配对差值在两库的报告簇区间均包含零。该复放定位了这一预算点上的分差，实际生成名单的本地开销仍由原生策略承担。见 GB10 `analysis/confidence_official_replay_v1/sampling_factor_fixed_cloud_cap_v1.{py,json}`。
+
 在 FinQA 1,858,061 tokens 和 TAT-QA 760,927 tokens 两个计费齐全的预算点，依次换成本地单答、等接管数下换为单答排名、再用余额增加单答接管。FinQA 的答对数依次变化 −2、+9、+6 道，TAT-QA 为 0、+2、+7 道。两库各增加 39 次接管。固定接管名单时，换本地选答的报告簇区间跨零。FinQA 等调用数的排序增量区间也跨零。交叉格用于归因，部署用量与正式时延仍取各实际策略。见 GB10 `analysis/confidence_official_replay_v1/matched_low_budget_decomposition_v1.{py,json}`。
 
 FinQA 剩余 23 条回执的补采监听已重新绑定现役 TRAIN194 交接。它在 TRAIN194 结束、正式对标恢复后，核对实际 900 秒预冷进程和最新温控回执，只在每次预冷的前 240 秒、校内网关空闲时启动单在途补采。上游转发限时 110 秒，OpenCode 子进程可能等待 500 秒，因此为调用收尾及账本释放保留至少 160 秒余量。沿用冻结的题目、提示、模型及原账本。状态见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/post_probe_window_status.json`。
