@@ -22,7 +22,11 @@ We use 1,200 FinQA and 1,800 TAT-QA TRAIN examples to adapt ODA-Fin-RL-8B with a
 
 One vLLM request samples four responses to the same prompt. Each executable candidate votes for its scaled terminal value rounded to four decimal places, together with its declared scale. Failed executions still count in the denominator. A strict majority supplies the reference candidate for the gate. If the votes lack a strict majority, the first executable candidate provides that reference. We rank requests lexicographically by the existence of an executable program, the largest vote share, and the minimum generated-token log probability of the reference candidate. We select a single cutoff on pooled TRAIN examples under a nominal 20% budget, keeping equal risk scores together and leaving unanimous decisions local.
 
-For local submission, a unanimous executable vote preserves its representative program. Otherwise, the selector takes the executable program with the highest minimum token log probability. On escalation, DeepSeek receives the same public question and report, and its program is adopted if it executes. Both datasets use this gate and adoption policy. The evaluator applies the appropriate native scoring function after selection. [Implementation](compact_frontier.py) · [Online evaluation](live_policy_timing.py)
+For local submission, a unanimous executable vote preserves its representative program. Otherwise, the selector takes the executable program with the highest minimum token log probability. On escalation, DeepSeek receives the same public question and report. A completed, executable teacher program replaces the local result. If the teacher call fails or its output does not execute, the policy retains the local result. Both datasets use this gate and adoption policy. The evaluator applies the appropriate native scoring function after selection. [Implementation](compact_frontier.py) · [Online evaluation](live_policy_timing.py)
+
+![Execution-aligned training and selective escalation](figures/method_overview.png)
+
+**Figure 1. Execution-aligned training and selective escalation.** The native scorer verifies reference scales during training. At inference, four responses share one request and their execution agreement informs the gate. Local answer selection uses unanimity or the highest minimum token confidence among executable candidates. The teacher receives the same public input. [Vector PDF](figures/method_overview.pdf)
 
 ### 2.3 Baselines and comparisons
 
