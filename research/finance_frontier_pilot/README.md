@@ -506,6 +506,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 独立试跑 `0860341d` 在合格冷却窗内优先安排 Qwen→DeepSeek，再安排 DeepSeek→Qwen 与 DeepSeek 直跑，保持各臂题序、每窗至多一组、校内请求单在途。12 月 4 日 19:48，试跑在机内 ACPI 89.4°C、GPU 71°C 时触发热停，八臂整块未验收，保留独立回执。20:12 恢复 27B，检查网关无未结算请求和活跃锁持有者后归档零字节遗留锁。20:13 正式 v3 从 FinQA 偏移 0 接续首 64 题。热停和恢复记录在 GB10 `serving/official_k4_bounded_thermal_v3_overlap_thermal_hold_v1/` 及 `serving/joint_timing_tatqa_k4_cloud_overlap_trial_v1/`。GB10 独占 GPU 执行，本机用已验收回执并行复算和写作，由事件监听器提醒完成或异常退出。
 
+对齐原始时间戳，最后一次常规冷却为 19:37:56–19:42:57，四次纯云端 DeepSeek 请求在此窗口内完成。放行时机内 ACPI 为 71.1°C、GPU 为 48°C，随后启动本地 BudgetVerify–TabFM 低档四题组。机内读数在 19:48:02 与 19:48:17 连续达到 89.1°C、89.4°C，触发热停。此次试跑证实了纯云端和冷却确实重叠，缺少完整分片来估计整批节省时间。最末一组的阶段归属来自 `joint_full_timing_tatqa_k4_cloud_overlap_trial_v1/shards/00000/` 下的 `thermal_guard.jsonl`、云端及本地逐请求回执，硬停来自相应监督日志。
+
 用同一 v3 首块的 32 道题统计限时严格可执行成功。紧凑级联在 5、10、30、60 秒内分别完成 25、28、30、31 道，DeepSeek 直跑为 5、14、29、29 道。10 秒处配对多完成 15 道、少完成 1 道。固定分母为 32，错答和超时均计为未完成。此描述性结果可与全量终分和 token 表合看，取数自 `shards/00000/outcomes.jsonl` 的逐题在线墙时与严格执行结果。
 
 将相同时间点用于此前六槽已验收的两库各 96 题，紧凑级联在 30 秒内交付 FinQA 58 题、TAT-QA 78 题，DeepSeek 直跑为 7、9 题，配对分别为 R53/H2、R69/H0。其余六条基线在 30 秒内最多交付 FinQA 14 题、TAT-QA 14 题。放开时限，紧凑级联与 DeepSeek 直跑为 FinQA 73 对 70、TAT-QA 82 对 84。FinQA 有一道题计费不完整，因八臂墙时均可用，限时指标仍以 96 为分母。逐题来源为 `joint_full_timing_{finqa,tatqa}_uniform_steady_k6_control_thermal_v4/shards/` 下各三块已验收回执。两种并发配置分别报告。
