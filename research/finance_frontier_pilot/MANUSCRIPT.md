@@ -61,7 +61,11 @@ Table 1 reports the original 3,000-example adapter and corresponding frozen gate
 | Qwen → DeepSeek | 801 | 4.110 | **626** | 2.034 |
 | DeepSeek → Qwen | 802 | 2.511 | 613 | 1.121 |
 
-Report-level paired resampling with adjustment across the comparison family supports joint gains in accuracy and token use over six baselines on FinQA, and over CAR and both BudgetVerify variants on TAT-QA. Against Qwen-to-DeepSeek on TAT-QA, the observed gap is five questions and the adjusted accuracy interval spans zero. Scores from published DCRC and Phi-3-Medium experiments provide additional accuracy references under their own training and scoring protocols. [Full paired evidence](README.md#已有官方全量结果) · [DCRC](https://arxiv.org/html/2605.31064v1#S4.SS1) · [Phi-3-Medium evaluation](https://aclanthology.org/2024.findings-emnlp.617/)
+Figure 2 evaluates both axes on the same questions with complete token records. Paired report-level resampling with simultaneous adjustment across the comparison family supports joint gains in accuracy and token use over six baselines on FinQA and over CAR and both BudgetVerify variants on TAT-QA. On FinQA, the comparison with direct DeepSeek supports an accuracy gain of 4.62 to 12.28 percentage points, with a token-savings interval of −81 to 163 tokens per question. On TAT-QA, the compact cascade answers five fewer questions than Qwen-to-DeepSeek and uses 59.2% fewer tokens. The adjusted accuracy difference ranges from −4.69 to 3.29 percentage points, and the same-question token savings range from 1,455 to 1,910 tokens per question. Scores from published DCRC and Phi-3-Medium experiments provide additional accuracy references under their own training and scoring protocols. [Full paired evidence](README.md#已有官方全量结果) · [DCRC](https://arxiv.org/html/2605.31064v1#S4.SS1) · [Phi-3-Medium evaluation](https://aclanthology.org/2024.findings-emnlp.617/)
+
+![Matched strict accuracy and inference token use](figures/accuracy_cost.png)
+
+**Figure 2. Matched accuracy and inference token use.** Both axes use the common subset with known token use for all eight policies. Diamonds mark the point-estimate Pareto frontier. FinQA's two BudgetVerify variants overlap. The full official accuracy counts appear in Table 1. [Vector PDF](figures/accuracy_cost.pdf) · [Plot script](figures/accuracy_cost.py)
 
 ### 3.4 Online latency
 
