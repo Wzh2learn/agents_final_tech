@@ -45,7 +45,7 @@ COUNTERS = {
 }
 
 
-def compact_prompt(row, planned=False):
+def compact_prompt(row, planned=False, operand_hints=()):
     """Build the same label-free user message for each dataset."""
     task = 'Solve the financial numerical reasoning question using only the supplied report.'
     directions = (
@@ -55,6 +55,11 @@ def compact_prompt(row, planned=False):
     )
     if planned:
         directions += OPERAND_PLAN_INSTRUCTION
+    if operand_hints:
+        directions += (
+            '\nCandidate operand evidence from the public report (excerpts may be irrelevant; verify them): '
+            + json.dumps(operand_hints, ensure_ascii=False)
+        )
     public = {field: row[field] for field in PUBLIC_FIELDS}
     return f'{task}\n{directions}\n\n{json.dumps(public, ensure_ascii=False)}'
 
@@ -194,10 +199,11 @@ def evaluate_choices(row, response, n):
 
 
 def call_compact(row, *, base, model, n, max_tokens, temperature, seed, timeout=120,
-                 logprobs=True, cache_salt=None, measure_engine=False, planned=False):
+                 logprobs=True, cache_salt=None, measure_engine=False, planned=False, operand_hints=()):
     """Run one native request. Engine measurement requires an exclusive serial server."""
     base = local_endpoint(base)
-    request = compact_request(compact_prompt(row, planned=planned), model, n=n, max_tokens=max_tokens,
+    prompt = compact_prompt(row, planned=planned, operand_hints=operand_hints)
+    request = compact_request(prompt, model, n=n, max_tokens=max_tokens,
                               temperature=temperature, seed=seed, logprobs=logprobs, cache_salt=cache_salt)
     metrics_url = base.removesuffix('/v1') + '/metrics'
     before = None
@@ -267,6 +273,31 @@ def summarize(cases):
             'p95_route_wall_seconds': elapsed[math.ceil(0.95 * n) - 1]}
 
 
+def load_paired_operand_hints(path, public):
+    """Bind a public hint sidecar to every selected row and fingerprint the loaded bytes."""
+    raw = path.read_bytes()
+    items = json.loads(raw)
+    if not isinstance(items, list):
+        raise ValueError('operand hints must be a JSON array')
+    hints_by_row = {}
+    for item in items:
+        if not isinstance(item, dict) or item.keys() != {'dataset', 'id', 'hints'}:
+            raise ValueError('each operand hints item must have dataset, id, and hints')
+        key = item['dataset'], item['id']
+        if any(not isinstance(part, str) or not part for part in key):
+            raise ValueError('operand hints dataset and id must be nonempty strings')
+        hints = item['hints']
+        if (not isinstance(hints, list) or len(hints) > 3
+                or any(not isinstance(hint, str) or not hint.strip() for hint in hints)):
+            raise ValueError('operand hints must contain up to three nonempty strings per row')
+        if key in hints_by_row:
+            raise ValueError('duplicate operand hints row')
+        hints_by_row[key] = hints
+    if hints_by_row.keys() != {(row['dataset'], row['id']) for row in public}:
+        raise ValueError('operand hints rows must exactly match the selected panel')
+    return hints_by_row, sha256(raw).hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--panel', required=True, type=Path)
@@ -289,12 +320,22 @@ def main():
                         help='Allow whole-request prefix reuse between arms and questions')
     parser.add_argument('--workers', type=int, default=1,
                         help='Parallel collection with aggregate engine counters for each n')
+    parser.add_argument('--paired-operand-hints', type=Path, default=argparse.SUPPRESS,
+                        help='Run paired original and public operand hint prompts on the selected panel')
     args = parser.parse_args()
     public, gold, identity = read_panel(args.panel, args.dataset)
     if len(args.n) != len(set(args.n)):
         parser.error('duplicate n values')
     if not 1 <= args.workers <= 8:
         parser.error('--workers must be between 1 and 8')
+    hints_by_row = None
+    hints_path = getattr(args, 'paired_operand_hints', None)
+    metadata = vars(args)
+    if hints_path is not None:
+        if args.n != [4] or args.workers != 1 or args.shared_request_cache:
+            parser.error('--paired-operand-hints requires --n 4, one worker, and isolated request caches')
+        hints_by_row, hints_sha256 = load_paired_operand_hints(hints_path, public)
+        metadata = {**metadata, 'paired_operand_hints_sha256': hints_sha256}
     has_tatqa = any(row['dataset'] == 'tatqa' for row in public)
     if args.metric_dir is None and has_tatqa:
         parser.error('--metric-dir is required to grade TAT-QA')
@@ -304,7 +345,6 @@ def main():
         _metric_type(args.metric_dir)
     args.output.mkdir(parents=True, exist_ok=False)
     run_salt = uuid4().hex
-    metadata = vars(args)
     freeze(args.output / 'run.json', {
         **{key: str(value) if isinstance(value, Path) else value for key, value in metadata.items()},
         'compiler_sha256': digest_file(Path(__file__).with_name('table_scope_replay.py')),
@@ -312,17 +352,24 @@ def main():
         'runner_sha256': digest_file(Path(__file__)), 'panel_sha256': identity, 'run_salt': run_salt,
         'serving_profile_sha256': digest_file(args.serving_profile),
     })
-    def collect(job):
+    def collect(job, prompt_arm=None):
         case_number, row, n = job
         key = row['dataset'], row['id']
-        salt = None if args.shared_request_cache else sha256(f'{run_salt}:{case_number}:{n}'.encode()).hexdigest()
+        salt_key = f'{run_salt}:{case_number}:{n}'
+        if prompt_arm is not None:
+            salt_key += f':{prompt_arm}'
+        salt = None if args.shared_request_cache else sha256(salt_key.encode()).hexdigest()
+        evidence = {'operand_hints': hints_by_row[key]} if prompt_arm == 'operand_hints' else {}
         temperature = args.single_temperature if n == 1 else args.temperature
         case = call_compact(row, base=args.base, model=args.model, n=n, max_tokens=args.max_tokens,
                             temperature=temperature, seed=args.seed + case_number * 8, timeout=args.timeout,
                             logprobs=not args.without_logprobs, cache_salt=salt,
-                            measure_engine=args.measure_exclusive_engine and args.workers == 1, planned=args.planned)
+                            measure_engine=args.measure_exclusive_engine and args.workers == 1, planned=args.planned,
+                            **evidence)
         case.update(id=row['id'], dataset=row['dataset'], n=n, report=row['report'],
                     score=grade_choices(row, case['decision'], gold[key], args.metric_dir))
+        if prompt_arm is not None:
+            case['prompt_arm'] = prompt_arm
         return case
 
     def snapshot():
@@ -337,9 +384,17 @@ def main():
             # Keep scalar summaries in memory. Complete request and response stay on disk.
             summary_case = {key: case[key] for key in ('usage', 'engine_work', 'route_wall_seconds', 'score')}
             summary_case['decision'] = {key: case['decision'][key] for key in ('selected_index', 'vote_share')}
-            grouped.setdefault(f'{case["dataset"]}/n{case["n"]}', []).append(summary_case)
+            group = f'{case["dataset"]}/n{case["n"]}'
+            if 'prompt_arm' in case:
+                group += f'/{case["prompt_arm"]}'
+            grouped.setdefault(group, []).append(summary_case)
 
-        if args.workers == 1:
+        if hints_by_row is not None:
+            for index, row in enumerate(public):
+                arms = ('original', 'operand_hints') if index % 2 == 0 else ('operand_hints', 'original')
+                for arm in arms:
+                    record(collect((index, row, 4), prompt_arm=arm))
+        elif args.workers == 1:
             for index, row in enumerate(public):
                 offset = index % len(args.n)
                 for n in args.n[offset:] + args.n[:offset]:

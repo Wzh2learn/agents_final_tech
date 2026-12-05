@@ -127,6 +127,74 @@ class CompactConsensusTest(unittest.TestCase):
         self.assertIsNone(result['locally_computed_prefill_tokens'])
         self.assertFalse(result['completion_tokens_reconcile'])
 
+    def test_paired_operand_hints_hold_request_config_and_scorer_fixed(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = [{**ROW, 'id': str(index)} for index in range(2)]
+            (root / 'public.jsonl').write_text(
+                ''.join(json.dumps(row) + '\n' for row in rows), encoding='utf-8')
+            (root / 'references.jsonl').write_text(
+                ''.join(json.dumps({'dataset': 'finqa', 'id': row['id'], 'gold': {'exe_ans': 12}}) + '\n'
+                        for row in rows), encoding='utf-8')
+            (root / 'serving.json').write_text('{}', encoding='utf-8')
+            hints = root / 'hints.json'
+            hints.write_text(json.dumps([
+                {'dataset': 'finqa', 'id': '0', 'hints': ['table [1,1] value 12']},
+                {'dataset': 'finqa', 'id': '1', 'hints': []},
+            ]), encoding='utf-8')
+            output = root / 'output'
+            argv = ['compact_consensus', '--panel', directory, '--output', str(output),
+                    '--model', 'student', '--base', 'http://127.0.0.1:8000/v1',
+                    '--serving-profile', str(root / 'serving.json'), '--n', '4',
+                    '--seed', '17', '--paired-operand-hints', str(hints)]
+            response = {'model': 'student', 'choices': [choice(i, 12) for i in range(4)],
+                        'usage': {'prompt_tokens': 108, 'completion_tokens': 52, 'total_tokens': 160}}
+
+            def fetch(request, **_):
+                self.assertEqual(request.method, 'POST')
+                return BytesIO(json.dumps(response).encode())
+
+            with patch.object(sys, 'argv', argv), patch.object(compact, 'urlopen', side_effect=fetch):
+                with patch.object(compact, 'grade_choices', wraps=compact.grade_choices) as grade:
+                    compact.main()
+            cases = [json.loads(line) for line in (output / 'cases.jsonl').read_text(encoding='utf-8').splitlines()]
+            self.assertEqual([(c['id'], c['prompt_arm']) for c in cases],
+                             [('0', 'original'), ('0', 'operand_hints'),
+                              ('1', 'operand_hints'), ('1', 'original')])
+            requests = [case['request'] for case in cases]
+            self.assertEqual([r['seed'] for r in requests], [17, 17, 25, 25])
+            self.assertEqual(len({r['cache_salt'] for r in requests}), 4)
+            comparable = [{k: v for k, v in r.items() if k not in {'messages', 'cache_salt'}} for r in requests]
+            self.assertEqual(comparable[0], comparable[1])
+            self.assertEqual(comparable[2], comparable[3])
+            messages = [r['messages'][-1]['content'] for r in requests]
+            self.assertEqual(messages[0], compact.compact_prompt(rows[0]))
+            self.assertIn('table [1,1] value 12', messages[1])
+            self.assertEqual(messages[0].rsplit('\n\n', 1)[1], messages[1].rsplit('\n\n', 1)[1])
+            self.assertEqual(messages[2], messages[3])
+            self.assertEqual([call.args[0] for call in grade.call_args_list],
+                             [rows[0], rows[0], rows[1], rows[1]])
+            self.assertTrue(all(case['score']['strict_executable'] for case in cases))
+            metadata = json.loads((output / 'run.json').read_text(encoding='utf-8'))
+            self.assertEqual(metadata['paired_operand_hints_sha256'], compact.digest_file(hints))
+            self.assertEqual(set(json.loads((output / 'summary.json').read_text(encoding='utf-8'))),
+                             {'finqa/n4/original', 'finqa/n4/operand_hints'})
+
+    def test_paired_operand_hints_reject_unbound_duplicate_and_oversized_items(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'hints.json'
+            correct = {'dataset': ROW['dataset'], 'id': ROW['id'], 'hints': ['public value 12']}
+            for entries, error in [
+                ([], 'exactly match'),
+                ([correct, correct], 'duplicate'),
+                ([{**correct, 'id': 'unmatched'}], 'exactly match'),
+                ([{**correct, 'hints': ['item'] * 4}], 'up to three'),
+            ]:
+                with self.subTest(entries=entries):
+                    path.write_text(json.dumps(entries), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, error):
+                        compact.load_paired_operand_hints(path, [ROW])
+
     def test_parallel_collection_reconciles_engine_work_only_at_batch_level(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
