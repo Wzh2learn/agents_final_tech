@@ -475,6 +475,8 @@ GB10 的 `fixed_update_extension_v1/selection_after_train194_v1/` 已用 388 条
 
 四候选分歧时改用逐步平均 logprob 的最低值重排，在两批共 240 道 TRAIN 题从 190 降至 187（R1/H4）。原门控未接管的 204 道题正误全部保持。沿用当前重排规则。见 `analysis/compact_answer_confidence_train_v1/STEP_MIN_RESULT.json`。
 
+固定本地选答、同一教师回执与采纳规则，只把整条程序最低 token logprob 换成真正参与终值的数字操作数最低 logprob。来源互斥的两批 TRAIN 上可逐字节对齐 126/128、112/112。独立 Hard112 以 21,806 教师 tokens 为共同上限，一致性／全程序 Risk／操作数 Risk 为 98／97／99，实际接管 10／10／11 次。操作数 Risk 多找回一道四候选一致的错题。在 46,827 tokens 的拟合组共同上限，两个 Risk 均为 104/128。用操作数置信度替换原一致性门控的次级排序，两个面板分别比原门控少 1 题、持平。保留现行门控，这个开发对照没有新增模型调用。见 GB10 `analysis/train_full_teacher_v1/active_operand_confidence_replay_v1.{py,json}`。
+
 尺度读出的 CPU 对照使用 412 个独立 TRAIN 来源，五折分组交叉拟合。带置信度和去掉置信度的两种读出，在训练折外均无正净收益的阈值。两个读出按训练规则锁为全部 KEEP，独立 112 题均为 97/112。已有 C3 公开单位规则为 96/112（R0/H1）。独立面板有 3 道同程序、只改尺度可修题，两个读出的替代尺度排序首选分别覆盖其中 1、2 道。对现有四候选回放，合并精确等价的比例和百分数表示，在两批共 240 道 TRAIN 题均未改变票数或选择。见 `analysis/{scale_keep_set_v1/RESULT.json,ratio_vote_v1/report.json}`。
 
 在相同 TRAIN412 拟合组及与其来源互斥的 TRAIN112 单答、TRAIN96 四采样上，另允许在已选程序末尾乘或除以 100，再枚举合法尺度标签。三组仅换标签的乐观覆盖为 356／100／83，允许末步换算后为 356／100／84，新增的一道来自 FinQA。仅在题干明示百分比时，把等价比例统一写成小数或百分数，两种策略均无恢复，百分数写法在 TRAIN96 错改一道。TRAIN412 锁定保留策略。四采样面板已剔除与拟合组共有来源的 98 道。见 GB10 `analysis/scale_keep_set_v1/terminal_percent_reexpression_v1.{py,json}`。
