@@ -641,6 +641,8 @@ GB10 现役出表监听覆盖下一批验收，后继监听已启动，在旧监
 
 同一分片的 BudgetVerify GBM 32 道回执已齐。根据冻结的拟合、校准和选答规则逐题复算，GBM 32 道均选 Low，严格可执行答对 17 道，用量 122,072 tokens。紧凑级联 22 道、55,041 tokens，逐题胜 7、负 2，报告簇配对差为 +15.63 pp [−6.06, 36.36]，用量少 54.9%。复算器先在已验收的首块逐题复现原评分和用量。这一分片的八臂验收和同条件墙时仍在采集。见 GB10 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_gbm_pair_readout_v1.json`。
 
+同一分片的 DeepSeek 直跑 32 份回执均为 HTTP 200，用量齐全。按冻结提示、编译和原生评分，直跑答对 21 道、用 68,689 tokens，紧凑级联答对 22 道、用 55,041 tokens。合并前两组已验收回执，96 道 FinQA 上分别为紧凑级联 72 道、179,355 tokens 与直跑 67 道、202,947 tokens。紧凑级联少用 11.6%，报告簇配对准确率差为 +5.21 pp [−3.96, 13.86]。以上为双臂复算，最新 32 道尚待整组八臂验收。见 GB10 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_deepseek_pair_readout_v1.json`。
+
 同一分片作者 Cascade 的 26 次校内 Qwen 均完成。网关请求中位耗时 12.62 秒，网关结算至 OpenCode `step_finish` 中位 65.12 秒，其中 18 次超过 60 秒。`step_finish` 至写出调用回执的中位数为 0.51 秒。已排队的独立八题对照检验让该收尾阶段退出上游串行段的实际收益，现役分片沿用冻结调度。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_author_cloud_stage_v1.json`。
 
 用同一 OpenCode 二进制在回环地址重放原延迟 130.55、134.04 秒的两条 Qwen SSE。两条流分别含 3,643、1,035 个事件，逐条比较一次性发送与每事件间隔 1 ms。四次复放均逐字段复现正文、停止原因和用量，流结束到 `step_finish` 最长 0.21 秒，进程返回最长 0.35 秒。回复字节和本次分帧方式不足以复现长尾。回环保留相同字节，未保留校内链路、原始帧间隔与并发负载。零外部模型调用。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_qwen_sse_replay_v1.json`。
