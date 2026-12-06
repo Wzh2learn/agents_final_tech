@@ -77,7 +77,9 @@ def draw(report, output):
             Line2D([], [], color=BENEFIT, marker="o", label="Interval entirely above zero", markersize=4),
             Line2D([], [], color=SLATE, marker="o", markerfacecolor="white", label="Interval overlaps zero", markersize=4),
         ), loc="lower center", ncol=2, frameon=False, fontsize=7.2, bbox_to_anchor=(0.55, 0.063))
-        figure.text(0.55, 0.041, "Positive values favor the compact cascade. Two timing blocks per dataset.",
+        blocks = ", ".join(f"{title} {datasets[dataset]['metered_full_timing_clusters']}"
+                           for dataset, title in PANELS.items())
+        figure.text(0.55, 0.041, f"Positive values favor the compact cascade. Timing blocks: {blocks}.",
                     ha="center", color=SLATE, fontsize=7.25)
         figure.savefig(output.with_suffix(".pdf"), metadata={"Title": "Paired results on the accepted online subset"})
         figure.savefig(output.with_suffix(".png"), dpi=450)
