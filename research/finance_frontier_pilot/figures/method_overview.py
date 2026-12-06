@@ -64,7 +64,7 @@ def draw():
 
     top_y, top_h = 4.74, 0.97
     top = (
-        (0.27, 2.48, "Reference data", "FinQA and TAT-QA programs", WHITE),
+        (0.27, 2.48, "Reference data", "FinQA and TAT-QA\nreference programs", WHITE),
         (3.10, 2.43, "Execute and score", "Check against the answer", WHITE),
         (5.88, 2.78, "Assign the scale", "Keep valid labels or use\nthe unique passing scale", GREEN),
         (9.01, 3.07, "Train one shared LoRA", "Short program and scale", BLUE),
@@ -76,30 +76,38 @@ def draw():
 
     ax.plot((0.25, 12.15), (4.28, 4.28), color="#c8d2dd", linewidth=0.7)
     panel_title(ax, 3.84, "b", "Inference and selective escalation")
-    ax.text(12.15, 3.84, "Same policy on both benchmarks", ha="right", va="center",
+    ax.text(12.15, 3.84, "Same routing rules on both benchmarks", ha="right", va="center",
             fontsize=7.6, color=MUTED)
 
-    center = 1.98
-    y, height = center - 0.55, 1.1
-    flow = (
-        (0.27, 2.53, "Compact 8B", "Question and report\nFour samples per request", BLUE),
-        (3.14, 2.38, "Execute and vote", "Scaled value and\ndeclared scale", GREEN),
-        (5.86, 2.52, "Frozen TRAIN gate", "Execution, agreement,\ntoken confidence", WHITE),
+    center, height = 2.02, 0.98
+    y = center - height / 2
+    box(ax, 0.27, y, 2.08, height, "Compact 8B", "Question and report", BLUE)
+    ax.text(6.94, 3.34, "Thresholds calibrated on TRAIN", ha="center", va="center",
+            fontsize=7.1, color=MUTED)
+    lanes = (
+        (2.72, "One greedy draw", "Execute one program", "Confidence gate",
+         "Executability and\ntoken confidence"),
+        (1.32, "Four sampled draws", "One shared prefill\nCompare value and scale", "Agreement gate",
+         "Executability, agreement\nand token confidence"),
     )
-    for x, width, title, detail, palette in flow:
-        box(ax, x, y, width, height, title, detail, palette)
-    for (x, width, *_), (next_x, *_) in zip(flow, flow[1:]):
-        path_arrow(ax, (x + width, center), (next_x, center))
+    for lane_center, decode_title, decode_detail, gate_title, gate_detail in lanes:
+        lane_y = lane_center - height / 2
+        box(ax, 2.90, lane_y, 2.55, height, decode_title, decode_detail, BLUE)
+        box(ax, 5.75, lane_y, 2.38, height, gate_title, gate_detail, WHITE)
+        path_arrow(ax, (2.35, center), (2.62, center), (2.62, lane_center), (2.90, lane_center))
+        path_arrow(ax, (5.45, lane_center), (5.75, lane_center))
+        ax.plot((8.13, 8.50), (lane_center, lane_center), color=BORDER, linewidth=1.05, zorder=1)
+    ax.plot((8.50, 8.50), (1.32, 2.72), color=BORDER, linewidth=1.05, zorder=1)
+    ax.plot(8.50, center, "o", color=BORDER, markersize=2.5, zorder=1)
 
-    branch_x, branch_width = 8.81, 1.78
-    local_y, teacher_y, branch_height = 2.39, 0.67, 0.97
-    local_center, teacher_center = local_y + branch_height / 2, teacher_y + branch_height / 2
-    box(ax, branch_x, local_y, branch_width, branch_height, "Keep local",
-        "Unanimous or\nmax-min choice", GREEN)
-    box(ax, branch_x, teacher_y, branch_width, branch_height,
+    branch_x, branch_width = 8.88, 1.74
+    local_center, teacher_center = 2.72, 1.32
+    box(ax, branch_x, local_center - height / 2, branch_width, height, "Keep local",
+        "Greedy or selected\nsample", GREEN)
+    box(ax, branch_x, teacher_center - height / 2, branch_width, height,
         "DeepSeek", "Same public input", AMBER)
     for branch_center in (local_center, teacher_center):
-        path_arrow(ax, (8.38, center), (8.59, center), (8.59, branch_center), (branch_x, branch_center))
+        path_arrow(ax, (8.50, branch_center), (branch_x, branch_center))
 
     output_x = 11.02
     box(ax, output_x, y, 1.08, height, "Submit", "Program\nand scale", WHITE)

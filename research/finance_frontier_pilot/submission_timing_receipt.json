@@ -1,0 +1,164 @@
+{
+  "method": "original 3000-example adapter, frozen 20% nominal TRAIN cutoffs, same accepted questions and four slots",
+  "prefix": {
+    "finqa": 96,
+    "tatqa": 64
+  },
+  "reused_routes": 64,
+  "new_routes": 256,
+  "local_cap_group_size": 4,
+  "elapsed_cooling_limits_seconds": [
+    180,
+    2700
+  ],
+  "same_route_time_contract": "monotonic from slot admission to public terminal execution; exclude pre-admission thermal hold and scoring",
+  "compact_results": {
+    "finqa": {
+      "n1": {
+        "n": 96,
+        "complete": 96,
+        "correct": 75,
+        "known_tokens": 175131,
+        "fully_metered": 96,
+        "mean_seconds": 20.018009513233363,
+        "median_seconds": 3.260048595489934,
+        "teacher_routes": 21,
+        "local_mean_seconds": 4.599207576909976,
+        "common_metered_n": 96,
+        "common_metered_tokens": 175131,
+        "common_metered_correct": 75
+      },
+      "n4": {
+        "n": 96,
+        "complete": 96,
+        "correct": 72,
+        "known_tokens": 165306,
+        "fully_metered": 96,
+        "mean_seconds": 12.192628803219122,
+        "median_seconds": 3.8192898934939876,
+        "teacher_routes": 15,
+        "local_mean_seconds": 4.934572827378967,
+        "common_metered_n": 96,
+        "common_metered_tokens": 165306,
+        "common_metered_correct": 72
+      },
+      "paired": {
+        "n4_wins": 1,
+        "n1_wins": 4,
+        "mean_time_n4_minus_n1": -7.825380710014239,
+        "median_time_n4_minus_n1": 0.03726871695835143
+      }
+    },
+    "tatqa": {
+      "n1": {
+        "n": 64,
+        "complete": 64,
+        "correct": 53,
+        "known_tokens": 67580,
+        "fully_metered": 64,
+        "mean_seconds": 6.57040846007294,
+        "median_seconds": 2.5685203099856153,
+        "teacher_routes": 6,
+        "local_mean_seconds": 2.692427913792926,
+        "common_metered_n": 64,
+        "common_metered_tokens": 67580,
+        "common_metered_correct": 53
+      },
+      "n4": {
+        "n": 64,
+        "complete": 64,
+        "correct": 53,
+        "known_tokens": 73562,
+        "fully_metered": 64,
+        "mean_seconds": 6.096105020584218,
+        "median_seconds": 2.836035596905276,
+        "teacher_routes": 7,
+        "local_mean_seconds": 3.0991404270425846,
+        "common_metered_n": 64,
+        "common_metered_tokens": 73562,
+        "common_metered_correct": 53
+      },
+      "paired": {
+        "n4_wins": 2,
+        "n1_wins": 2,
+        "mean_time_n4_minus_n1": -0.4743034394887218,
+        "median_time_n4_minus_n1": 0.025143684935756028
+      }
+    }
+  },
+  "compact_resume_new_posts": 37,
+  "compact_resume_charged_tokens": 91106,
+  "direct_http_status": {
+    "200": 26
+  },
+  "direct_followup": {
+    "results": {
+      "tatqa": {
+        "direct-502-followup": {
+          "n": 26,
+          "complete": 26,
+          "correct": 22,
+          "known_tokens": 38850,
+          "fully_metered": 26,
+          "mean_seconds": 46.959951921966145,
+          "median_seconds": 16.706507759401575,
+          "teacher_routes": 26
+        },
+        "stitched-direct": {
+          "n": 64,
+          "complete": 64,
+          "correct": 56,
+          "known_tokens": 84040,
+          "fully_metered": 64,
+          "mean_seconds": null,
+          "median_seconds": null,
+          "teacher_routes": 64
+        }
+      }
+    },
+    "new_posts": 26,
+    "charged_tokens": 38850
+  },
+  "artifacts": {
+    "compact_routes_sha256": "729bef7e3a21bf98fb901111847f609af31d23ffa9a7666e477e6ccbb746cc44",
+    "compact_run_sha256": "53febebee77275d25e967b70a1f4c525277b8450b4ab75cd78d66e07b84ad42e",
+    "direct_routes_sha256": "93978a0c87c21de85cbb7859523cd61abc4e46f427be3799722f11b424b77151",
+    "direct_run_sha256": "5264946e9d539e473d1a74241093b19f1637acfb070022e9c1e8124f653cd3c7"
+  },
+  "completion": {
+    "legacy_full_queue": "permanently retired",
+    "side_training": "paused",
+    "compact_attempts": [
+      {
+        "label": "submission_prefix_timing_20261206_v1",
+        "exit_code": 143,
+        "teacher_posts": 23,
+        "teacher_known_tokens": 52581,
+        "unknown_usage": 0
+      },
+      {
+        "label": "submission_prefix_timing_20261206_v2",
+        "exit_code": 1,
+        "teacher_posts": 0,
+        "teacher_known_tokens": 0,
+        "unknown_usage": 0
+      },
+      {
+        "label": "submission_prefix_timing_20261206_v3",
+        "exit_code": 0,
+        "teacher_posts": 37,
+        "teacher_known_tokens": 91106,
+        "unknown_usage": 0
+      }
+    ],
+    "total_teacher_posts_including_direct_followup": 86,
+    "total_teacher_known_tokens_including_direct_followup": 182537,
+    "restored_model": "qwen38-27b-fp8"
+  },
+  "evidence_root": "GB10 research_evidence/finance_frontier_joint_compact_20261127_v1/serving",
+  "evidence": {
+    "compact": "submission_prefix_timing_20261206_v3/measurements",
+    "direct": "submission_direct_502_followup_20261206_v1",
+    "gateway_recovery": "submission_finalization_20261206_v3/gateway_reconciliation.json"
+  }
+}

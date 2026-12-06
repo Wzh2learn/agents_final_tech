@@ -2,32 +2,33 @@
 
 **当前结论。** 原 3,000 题共享 8B 在两库全量的单答分别为 FinQA 822/1,147、TAT-QA 605/718，四采样级联分别为 867/1,147、621/718，TAT-QA 比最强固定双模型少 5 题。尺度对齐在 TAT-QA 官方评分下从 420 到 605，在尺度归一后的数值评分下从 410 到 585。
 
-**当前状态。** 2026-12-06 暂停 Goal，整理证据供专家讨论。四槽 v3 验收 FinQA 96/1,147、TAT-QA 64/718。FinQA 的 92 道八臂共同计费题上，紧凑级联对 DeepSeek 直跑为 68 对 65、170,749 对 191,348 tokens、28.21 对 120.73 秒／题。TAT-QA 全部 64 题上，紧凑级联对 DeepSeek→Qwen 为 56 对 58、69,502 对 98,075 tokens、8.86 对 74.12 秒／题。已启动的 TRAIN16 批次收齐，27B 已验证恢复，取数训练与正式续采均暂停。见[同条件计时](#对标提速与温控试跑)。
+**收官范围。** 2026-12-06 永久取消剩余约 453 小时的八臂在线计时。已验收 FinQA 96 题、TAT-QA 64 题及完整失败记录继续用于复核。坐标取数训练、Qwen4 批量生成和其他新支线暂停。GB10 已保存退休标记，原调度入口已实测拒绝启动。
 
-**Goal 接续。** 原权重的两库全量准确率与用量已齐，续训权重的同条件墙时目前只有前缀。等预算回执对一致性门控相对同四候选 Risk 门控的独立优势证据不足。原权重在 TAT-QA 的已计费预算范围内，单答得分点估计更高，只有最低预算段的同时区间支持优势。现行权重在独立 TRAIN Hard112 上两路均为 98/112，单答少用 6.0% tokens。恢复 Goal 后，先核验 27B 和保留的取数对照入口，再决定实验顺序。正式队列的下一预检为 TAT-QA 偏移 64 起的 64 题。[采样与成本对照](#联合紧凑主力实验) · [官方全量准确率与用量](#已有官方全量结果) · [同条件计时](#对标提速与温控试跑)
+**定稿补测完成。** 原 3,000 题适配器在既有 FinQA96/TAT-QA64 上完成单答和四采样，共 320 条完整计费路线。FinQA 单答／四采样为 75／72 题，175,131／165,306 tokens，平均 20.02／12.19 秒，中位 3.26／3.82 秒。TAT-QA 同为 53 题，67,580／73,562 tokens，平均 6.57／6.10 秒，中位 2.57／2.84 秒。原权重、校准阈值、四槽和单题计时契约一致，复用首个 32 题配对并单列温控接续。27B 已恢复。见[计量回执](submission_timing_receipt.json)。
 
-**全量计时工期。** 以两库各两个已验收的 32 题分片作历史线性推算。从各验收 64 题起，原八臂调度剩余约 453 小时采集时间，约 19 天。FinQA 每 32 题实测 8.73–9.33 小时，TAT-QA 为 6.25–8.21 小时。CAR、作者 Cascade 和 BudgetVerify 两臂合计占已测运行和温控时间的 75.5%。估计未计换模、独立训练、失败重跑和此次暂停。恢复后可从已验收位置接续，热停和内存异常继续适用原保护条件。见 GB10 `analysis/joint_pareto_k4_bounded_v3/official_queue_wall_projection_64_64_v1.{py,json}`。
+**服务恢复补采。** TAT-QA 原先 502 的 26 题补采均计量完整，得 22/26，用 38,850 tokens，平均／中位端到端时长为 46.96／16.71 秒。与原先成功返回的 38 题拼接得 56/64、84,040 tokens。原始运行的 34/64 与失败耗时继续保留，跨会话拼接表不赋予单一墙时。见 GB10 `serving/submission_direct_502_followup_20261206_v1/SUMMARY.json`。
 
-**对标取舍。** 公开准确率优先引用原文，注明测试范围、训练数据与评分差异。有公开逐题预测时优先重评分和配对。仅当一项关键比较缺少可复用结果，且会影响论文主张时，才补跑原法。已完成的强基线回执及在跑的正式计时用于同条件三轴比较，按验收事件更新。
+**计时口径。** 全量表报告官方题正确率和共同计费用量。续训权重的八臂在线数据仅覆盖两个有限前缀。原权重复测期与旧基线采集期不同，补采的服务恢复结果单列。原工期估算保留在 GB10 `analysis/joint_pareto_k4_bounded_v3/official_queue_wall_projection_64_64_v1.json`。
 
-**写作入口。** [紧凑程序与按需接管英文稿](MANUSCRIPT.md) 使用原 3,000 题权重的全量准确率与用量，并按现役续训权重单列已验收的在线时延。
+**对标取舍。** 已完成的 CAR、BudgetVerify 和 Cascade Routing 回执直接复用。跨论文分数注明测试范围、训练数据和评分差异。在线墙时、用量、准确率与计费完整性分别报告。
 
-**方法优先。** TRAIN194 的公开证据提示在 TAT-QA 令选答 117→119/162，正确候选覆盖保持 124/162，本地用量增加 16,404 tokens，拟接管 22→28。全量追加提示未达到扩展条件。追加采样在冻结策略下净增零题。后续以同一教师池与实耗预算继续对照 Risk，并优先检验能改善算式候选且维持部署成本的机制。详见[证据与采样诊断](#联合紧凑主力实验)。
+**写作入口。** [英文正文](MANUSCRIPT.md)并列展示单答和四采样政策，[附录](APPENDIX.md)保留计量细节、重叠筛查和敏感性分析。[匿名双栏 PDF](submission.pdf)可用 `py -3.11 research/finance_frontier_pilot/build_submission.py` 重编。
 
-**新模型用途。** Qwen4-35B-A3B 的首个用途是批量生成官方 TRAIN 候选程序与同表跨题操作数反例，沿用原表文和执行器验收，用每分钟通过的有效样本、整批墙时和换模成本衡量实际收益。GB10 的合成短请求 8 路合计 214.41 token/s，真实金融题的产出效率仍待配对。125B 留给少量出处难判或候选冲突的样本。需要比较本地教师时，在独立开发题上固定提示和预算，逐题核对恢复、错改与总耗时。正式计时沿用冻结配置，模型作业共用现有温控与 GPU 租约。配置与部署回执入口位于 GB10 `~/wzh/research_evidence/gb10_qwen4_35b_a3b_20261205/`。
+**已有机制证据。** TRAIN194 的证据提示在 TAT-QA 令选答 117→119/162，正确候选覆盖 124/162，本地多用 16,404 tokens。追加采样在冻结策略下净增零题。[证据与采样诊断](#联合紧凑主力实验)
+
+**备选研究。** Qwen4 批量候选、125B 难例复核及坐标取数保留为后续议题。GB10 部署回执位于 `gb10_qwen4_35b_a3b_20261205/` 和 `gb10_flash_next_deployment_20261129/`。
 
 ## 专家审阅入口
 
 正式四槽计时按 [当时冻结的运行器](https://github.com/Wzh2learn/agents_final_tech/tree/f577bc05/research/finance_frontier_pilot) 复核。
 
 1. 先读[现役稿](MANUSCRIPT.md)与[全量准确率和 Token 图](figures/accuracy_cost.pdf)。核心方法是来源隔离的执行对齐短程序训练，加同一套四候选选答与有限教师接管。历史 3,000 题权重首答为 822/1,147、605/718，级联为 867/1,147、621/718。TAT-QA 相对最强固定双模型少 5 道正确，完整计量的共同题上少用 59.2% tokens。
-2. 再看[正式在线时延](MANUSCRIPT.md#34-online-latency)与[已验收三轴图](figures/paired_online_effects.pdf)。旧权重给出全量准确率和用量，续训权重给出 FinQA96/TAT-QA64 同条件时延。该前缀同预算 Risk 在两库均与一致性门控同分，独立在线 Risk 时延待测。当前前缀支持部分对手上的优势，全量三轴支配仍待验证。
-3. 核对[错因和可修范围](MANUSCRIPT.md#4-discussion)。TAT-QA 有一组错误四候选都一致，强教师能补回缺失取数。条件尺度规则达 592/718，执行对齐训练达 605/718，增量区间跨零。现役 TRAIN 对照拟用相同题目比较数值与坐标监督，分开检查正确候选覆盖、位置、尺度换写、选答和推理成本。
+2. 再看[原权重在线对照](MANUSCRIPT.md#34-online-latency)和[完整计量回执](submission_timing_receipt.json)。正文 Table 3 使用原权重，附录 Figure D1 独立展示[续训权重八臂归档](figures/paired_online_effects.pdf)。同预算四候选 Risk 归档与一致性门控同分。
+3. 核对[错因和可修范围](MANUSCRIPT.md#4-discussion)。TAT-QA 有一组错误四候选都一致，强教师能补回缺失取数。条件尺度规则达 592/718，执行对齐训练达 605/718，增量区间跨零。数值与坐标监督对照留作备选，论文从已有结果区分候选覆盖、取数与尺度换写。
 4. 对照[相关论文原文、代码与计分口径](../agent_frontier_portfolio_20261029/IJCNN_RELATED_WORK_REFRESH_20261030.md#全文复核与强基线)。请先裁决短程序学习能否独立承载论文主张、执行一致性门控还有哪项可识别的增量，以及下一次对照应优先补算式覆盖还是统一预算接管。
 
 原始实验与请求留在 GB10 的 `/home/testuser/wzh/research_evidence/`。`finance_frontier_joint_compact_20261127_v1/analysis/joint_pareto_k4_bounded_v3/accepted_finqa96_tatqa64_drained_groups_event/` 包含当前前缀回执、三轴配对及 Risk 复算，`finance_frontier_benchmark_20261120_v2/joint_full_timing_{finqa,tatqa}_k4_bounded_thermal_v3/` 保存各分片的原始轨迹及失败尝试。旧 IJCNN v4/v5 单独留作历史成果。[旧论文实验总表](../agent_frontier_portfolio_20261029/results/IJCNN_EXPERIMENT_TABLES.md)
 
-后续提效先用 Qwen4 批量生成候选程序，取数出处、单位和尺度用原表文与执行器裁决。按每分钟验收的有效样本数衡量真实收益。125B 可复核少量难判的分歧，换教师前在相同开发题上比较改对、改坏与总耗时。正式对标沿用冻结模型，部署压测仅作为选型依据。GB10 部署回执位于 `gb10_qwen4_35b_a3b_20261205/` 与 `gb10_flash_next_deployment_20261129/`。
 
 ## 联合紧凑主力实验
 
@@ -692,7 +693,7 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 12 月 6 日 14:40，FinQA 第四个目标块再次触发 32 GiB 宿主内存保护。快照记录一个 CAR 阶段的 OpenCode 进程占用约 38.0 GiB RSS，约 37.9 GiB 为匿名页，同时 vLLM engine 约占 3.2 GiB RSS。系统 OOM 计数当时为 0，Docker 记录 `OOMKilled=false`，内存守卫停掉 8B 后该进程的占用迅速回落。该次尝试保留原始回执，32 题完整配对为 0，校内调用为 0，已验收前缀保持 96／64。原生请求仍等待到 500 秒超时。独立验证了用户级 cgroup 能限制单个进程使用的内存。现役独立 TRAIN 对照接续等待原流程退场与 27B 验收，正式计时等待 OpenCode 内存处置验证。见 GB10 `shards/00004/collection.json` 和 `training/coordinate_operands_v1/{formal_memory_pressure_v1.json,local_controls_after_finqa96_memory_v1.status.json}`。
 
-27B 恢复后开展了两项零模型验证。四条归档 TRAIN 诊断流由真实 OpenCode 四路重放，比较原配置、每进程 8 GiB cgroup 上限、上限加 `--smol`，共 12 次回环请求。逐题请求、推理文本、可见回复、终止状态与计费用量相同，受限两组的最高进程组内存均约 481 MiB。本次回放未复现长时异常。正式计时接续准备了只在失败时动作的观察器，原规则和请求保持一致。达到单进程 16 GiB 或宿主可用内存低于等于 36 GiB 时，观察器先暂停未完成块的发布，再由现有温控进程组回收。归档参数验证匹配两个实际偏移，前台终止测试保留中止且接受零行。专家审阅暂停时撤下自动续采，恢复后的下一预检为 TAT-QA 偏移 64 开始的 64 题。见 GB10 benchmark `analysis/joint_pareto_k4_bounded_v3/official_actor_memory_observer_v1.py`，以及研究目录同名分析下的 `native_actor_memory_replay_v1_round5/RESULT.json`。
+27B 恢复后开展了两项零模型验证。四条归档 TRAIN 诊断流由真实 OpenCode 四路重放，比较原配置、每进程 8 GiB cgroup 上限、上限加 `--smol`，共 12 次回环请求。逐题请求、推理文本、可见回复、终止状态与计费用量相同，受限两组的最高进程组内存均约 481 MiB。本次回放未复现长时异常。正式计时接续准备了只在失败时动作的观察器，原规则和请求保持一致。达到单进程 16 GiB 或宿主可用内存低于等于 36 GiB 时，观察器先暂停未完成块的发布，再由现有温控进程组回收。归档参数验证匹配两个实际偏移，前台终止测试保留中止且接受零行。停止自动续采后永久关闭剩余八臂队列，保留已验收分片。见 GB10 benchmark `analysis/joint_pareto_k4_bounded_v3/official_actor_memory_observer_v1.py`，以及研究目录同名分析下的 `native_actor_memory_replay_v1_round5/RESULT.json`。
 
 专家审阅暂停前已启动的 TRAIN16 比较收齐 48 条路线回执。单次四采样与四个共享缓存串行请求的实际预填充计算量均为 18,940 tokens，四个冷缓存并行请求为 74,284。三种方式逐题严格得分相同，FinQA 与 TAT-QA 分别为 6/8 和 5/8。单次四采样相对冷并行在两库分别节省每题中位数 0.93 和 0.48 秒，但 FinQA 第一条四采样为 33.64 秒，整组累计路线耗时为 48.47 对 25.02 秒。TAT-QA 对应值为 17.66 对 22.41 秒。三臂按题轮换执行顺序，首条长尾的原因待测。暂停回执见 GB10 `training/coordinate_operands_v1/advisor_review_pause_20261206.json`，模型实测见 `serving/prefill_request_control_train16_v1/measurements/{summary.json,cases.jsonl,run.json}`。
 

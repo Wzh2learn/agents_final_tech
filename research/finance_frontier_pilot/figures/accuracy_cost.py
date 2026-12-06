@@ -1,4 +1,4 @@
-"""Plot matched accuracy and token use from all_matched_cost.json."""
+"""Plot published accuracy–token comparisons and within-model budget replays."""
 
 import argparse
 import json
@@ -49,6 +49,7 @@ INK = "#17283b"
 SLATE = "#536478"
 TEAL = "#00785a"
 BLUE = "#0072b2"
+ORANGE = "#aa4400"
 
 
 def nondominated(points, target):
@@ -60,7 +61,7 @@ def nondominated(points, target):
     )
 
 
-def plot_panel(ax, dataset, panel):
+def plot_panel(ax, dataset, panel, panel_letter):
     records = {"compact": panel["fresh"], **panel["comparison"]}
     if set(records) != set(LABEL):
         raise ValueError(f"Unexpected comparison family for {dataset}")
@@ -84,7 +85,7 @@ def plot_panel(ax, dataset, panel):
         ax.annotate(label, point, xytext=(dx, dy), textcoords="offset points",
                     ha=ha, va=va, color=color, fontsize=7.1,
                     fontweight="semibold" if frontier else "normal", zorder=4)
-    ax.set_title(f"{TITLE[dataset]}  ·  {count:,} matched questions",
+    ax.set_title(f"{panel_letter}  {TITLE[dataset]}  ·  {count:,} matched questions",
                  loc="left", fontsize=10.4, fontweight="semibold", pad=9)
     ax.set_xscale("log", base=2)
     ax.set_xlim(0.72, 11.5)
@@ -95,7 +96,27 @@ def plot_panel(ax, dataset, panel):
     ax.tick_params(length=0, colors=SLATE)
 
 
-def draw(data):
+def plot_budget_replay(ax, dataset, panel, label):
+    points = panel["points"]
+    count = panel["n"]
+    caps, greedy, sampled = zip(*points)
+    if (list(caps) != sorted(set(caps))
+            or any(value < 0 or value > count for value in (*greedy, *sampled))):
+        raise ValueError(f"Invalid budget replay for {dataset}")
+    caps_millions = [cap / 1_000_000 for cap in caps]
+    ax.step(caps_millions, [100 * value / count for value in greedy],
+            where="post", color=ORANGE, linewidth=1.35, label="One greedy draw + confidence")
+    ax.step(caps_millions, [100 * value / count for value in sampled],
+            where="post", color=BLUE, linestyle="--", linewidth=1.35, label="Four sampled draws + agreement")
+    ax.set_title(f"{label}  {TITLE[dataset]}  ·  {count:,} official questions",
+                 loc="left", fontsize=10.4, fontweight="semibold", pad=9)
+    ax.margins(x=0.035, y=0.12)
+    ax.grid(axis="both", color="#e3e9ee", linewidth=0.65)
+    ax.tick_params(length=0, colors=SLATE)
+    ax.yaxis.set_major_formatter("{x:.1f}")
+
+
+def draw(data, replay):
     plt.rcParams.update({
         "font.family": "DejaVu Sans",
         "font.size": 8.4,
@@ -107,20 +128,27 @@ def draw(data):
         "axes.spines.right": False,
         "axes.edgecolor": "#bcc8d4",
     })
-    fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.25))
-    fig.subplots_adjust(left=0.09, right=0.98, top=0.89, bottom=0.24, wspace=0.2)
-    for ax, dataset in zip(axes, TITLE):
-        plot_panel(ax, dataset, data["datasets"][dataset])
-    axes[0].set_ylabel("Strict executable accuracy (%)", labelpad=7)
-    fig.supxlabel("Total inference tokens (millions, log scale)", y=0.115, fontsize=8.5)
+    fig, axes = plt.subplots(2, 2, figsize=(7.2, 6.25))
+    fig.subplots_adjust(left=0.095, right=0.98, top=0.94, bottom=0.13, wspace=0.22, hspace=0.54)
+    for column, dataset in enumerate(TITLE):
+        plot_panel(axes[0, column], dataset, data["datasets"][dataset], "ab"[column])
+        plot_budget_replay(axes[1, column], dataset, replay[dataset], "cd"[column])
+    for axis in axes[:, 0]:
+        axis.set_ylabel("Strict executable accuracy (%)", labelpad=7)
+    fig.text(0.535, 0.563, "Total inference tokens (millions, log scale)", ha="center", fontsize=8.5)
+    fig.text(0.535, 0.073, "Shared total-token cap (millions, retrospective replay)",
+             ha="center", fontsize=8.5)
     markers = (
         Line2D([], [], marker="D", linestyle="none", markersize=5, color=BLUE,
                label="Point-estimate frontier"),
         Line2D([], [], marker="o", linestyle="none", markersize=4.4, color=SLATE,
                markerfacecolor="white", label="Other policies"),
     )
-    fig.legend(handles=markers, loc="lower center", ncol=2, frameon=False,
-               bbox_to_anchor=(0.53, 0.012), fontsize=7.6)
+    fig.legend(handles=markers, loc="center", ncols=2, frameon=False,
+               bbox_to_anchor=(0.535, 0.533), fontsize=7.6)
+    handles, labels = axes[1, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="center", ncols=2, frameon=False,
+               bbox_to_anchor=(0.535, 0.039), fontsize=7.6)
     output = Path(__file__).resolve().with_suffix("")
     fig.savefig(output.with_suffix(".pdf"), metadata={"Title": "Matched accuracy and inference token use"})
     fig.savefig(output.with_suffix(".png"), dpi=600)
@@ -129,9 +157,11 @@ def draw(data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("report", type=argparse.FileType("r", encoding="utf-8"),
-                        help="all_matched_cost.json, or - to read it from standard input")
-    draw(json.load(parser.parse_args().report))
+    parser.add_argument("report", nargs="?", type=argparse.FileType("r", encoding="utf-8"),
+                        help="Optional all_matched_cost.json override for the top row")
+    args = parser.parse_args()
+    receipt = json.loads(Path(__file__).with_name("accuracy_cost_receipt.json").read_text(encoding="utf-8"))
+    draw(json.load(args.report) if args.report else receipt, receipt["replay"])
 
 
 if __name__ == "__main__":

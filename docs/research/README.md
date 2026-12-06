@@ -1,6 +1,6 @@
 # 研究入口
 
-> 2026-12-06 | 第二篇暂停研究 Goal，进入专家讨论。项目概览见[STATE](../../memory/STATE.md)，未决见[THREADS](../../memory/THREADS.md)。
+> 2026-12-07 | 第二篇原权重补测与匿名稿已验收，八臂队列永久关闭。项目概览见[STATE](../../memory/STATE.md)，未决见[THREADS](../../memory/THREADS.md)。
 
 | 当前需要 | 最小入口 |
 | --- | --- |
