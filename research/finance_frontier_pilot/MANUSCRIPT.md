@@ -36,9 +36,11 @@ The CAR authors report an increase from 63.21% to 66.43% in normalized answer ac
 
 ## 3. Results
 
-### 3.1 Scale alignment changes which executable programs score correctly
+### 3.1 Compact supervision improves program delivery and scale selection
 
-We use the official FinQA Test set of 1,147 questions and all 718 arithmetic questions from TAT-QA Dev. Strict success requires both program execution and acceptance by the native scorer. The matched training comparison keeps inputs, programs, base model and optimizer fixed. Changing the 630 TAT-QA scale labels raises TAT-QA from 420 to 605 correct, a 25.77-percentage-point increase with a paired 95% interval of [22.11, 29.42]. FinQA changes from 813 to 822 correct.
+We use the official FinQA Test set of 1,147 questions and all 718 arithmetic questions from TAT-QA Dev. Strict success requires both program execution and acceptance by the native scorer. With the same base model, prompts, greedy decoding and 80-token generation cap, the compact adapter raises strict success from 15 to 822 on FinQA and from 46 to 605 on TAT-QA. The base model ran out of generation tokens on 770 of the 807 FinQA recoveries and 512 of the 559 TAT-QA recoveries. A historical 4,096-token reasoning run already solved 539 and 415 of those cases, respectively. The compact adapter also recovered the other 231 and 97. The historical path used its own prompt, decoding and compiler. Its total scores were 634 and 505, with 246 and 131 compact-only successes and 58 and 31 long-path-only successes. [Matched short-output control and historical reasoning comparison](README.md#联合紧凑主力实验)
+
+To isolate scale supervision within compact learning, we hold training inputs, programs, base model and optimizer fixed. Changing the 630 TAT-QA scale labels raises TAT-QA from 420 to 605 correct, a 25.77-percentage-point increase with a paired 95% interval of [22.11, 29.42]. FinQA changes from 813 to 822 correct.
 
 We crossed the emitted programs and scale labels from the two trained adapters for the same questions. On TAT-QA, applying the aligned model's scales to the original model's programs increases strict accuracy from 420 to 608 correct, a gain of 26.18 percentage points with a family-adjusted interval of [21.49, 30.88]. With the aligned model's programs held fixed, the corresponding gain is 26.32 points [21.59, 31.06]. Changing the program while holding scale fixed gives intervals spanning zero under both scale sources. These hybrids require both archived outputs, and their intervals describe variation across reports for the two trained adapters. [Program and scale replay](README.md#联合紧凑主力实验)
 
