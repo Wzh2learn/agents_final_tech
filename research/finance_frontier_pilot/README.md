@@ -756,6 +756,8 @@ DeepSeek→Qwen 同一 96 题也已收齐，全部 103 次请求均 HTTP 200。�
 
 在相同的每库 64 道已验收题上，按逐题平均墙时分解紧凑级联相对 BudgetVerify GBM／TabFM 的节省。FinQA 分别节省 154.8／183.3 秒，其中首个 Low 调用与紧凑四采样请求相差 182.9／207.7 秒，紧凑级联的校内接管占回 18.3 秒。TAT-QA 分别节省 158.5／162.2 秒，首调用差均约 148 秒，两个 BudgetVerify 头的后续调用分别占 13.6／9.9 秒，紧凑级联的校内接管占回 2.9 秒。紧凑四个候选合计输出中位数为 96／98 tokens，BudgetVerify 首答为 2,154–2,302／1,611–1,813 tokens。首调用耗时也包含服务排队和客户端路径。该分解未新增模型调用。见 GB10 `analysis/joint_pareto_k4_bounded_v3/budgetverify_compact_latency_components_64_64_v1.{py,json}`。
 
+按四题并发组复算最晚完成的一条路线。BudgetVerify 两个头合计在 FinQA 的 23/32 组和 TAT-QA 的 10/32 组中，最晚路线均记录到 4,096 输出 token 的长度截断。两库合计 39 条不同策略与题目的路线有此截断，最终均未严格执行答对。CAR 的最晚路线也在 22/32 组中出现截断，但有 20/48 条截断路线凭现有结果答对。结果按冻结输出上限和实时耗时描述排空长尾。见 GB10 `analysis/joint_pareto_k4_bounded_v3/group_length_stop_tails_64_64_v1.{py,json}`。
+
 在这两批各 64 题上，将现役四采样与历史全量里的同题四采样配对。提示、种子、温度、输出上限与置信度设置逐题一致。FinQA 的 8 道现役四票一致错题中有 6 道两次均选中同一错误算式、数值和尺度，TAT-QA 为 5/6。遍历合法尺度只能修回其中 1 道 TAT-QA 题。剩余 10 道中，独立部署的 DeepSeek 直跑答对 4 道，Qwen→DeepSeek 答对 5 道。合并两次候选后，两库正确候选覆盖仍为现役的 52/64、55/64。这是同种子归档重放，独立八采样效果另计。下一步优先用已排队的坐标对照验证取数，正式门控保持冻结。见 GB10 `analysis/joint_pareto_k4_bounded_v3/repeatable_unanimous_blindspot_64_64_with_scale_v1.{py,json}`。
 
 两库全量按同一权重、端口、门控和温控指纹采集。双块入口只接受两个完整相邻块。从零开始时，FinQA 先做 17 对，再在偏移 1088 和 1120 分别单跑 32、27 题；TAT-QA 做 11 对，在 704 单跑 14 题。尾块仍传 `--cases 32`，由官方分母截短。已有试跑仅在指纹一致时续采。全量导出用同一工作树的 `plot_frontiers.py --joint-pareto FINQA_NAMESPACE TATQA_NAMESPACE --output OUTPUT`，由驱动核对两库完整分母。
