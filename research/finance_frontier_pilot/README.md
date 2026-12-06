@@ -281,6 +281,8 @@ FinQA 对七条基线的配对准确率差区间均高于零，共同计费用�
 
 外部准确率参照 DCRC 的 DSA-7B 在 FinQA 测试集报告 84.66%，采用 FinQA 与 ConvFinQA 训练集及 1% 容差。原文给出了训练和评分描述，本次未找到可取得的作者权重、逐题预测或评分实现。本项目固定的 1,147 题级联输出在原尺度处理之上仅加 1% 相对容差时为 875/1,147（76.29%）。这一敏感性复算用于核对量级。正式同口径比较仍用上表的严格执行分和同题用量。[DCRC 原文 §4.1 与表 1](https://arxiv.org/html/2605.31064v1#S4.SS1)
 
+TaNOS（TACL 2026）的 85.51% 来自 FinQA 的 780 道表格子集，Qwen2.5-7B 全训练档在推理时接收运算草图，移除草图后为 53.21%。Gold-Guided Programmatic Distillation 的 87.00% EM 来自有推导标注的 831 道 TAT-QA Test 过滤集，包含多种答题类型。前者可参考程序先行合成与草图消融，后者可参考执行筛选与失败样本补采。两项成绩保留各自评测条件。TaNOS 的出版 PDF、搜索全文与 RIS 已加入 GB10 原文库。[TaNOS 表 1 与 §4](https://aclanthology.org/2026.tacl-1.90.pdf#page=6) · [金标引导蒸馏 §3–5](https://arxiv.org/html/2607.14709v1#S3)
+
 以 Inspect Evals 收录的 FinQA 执行器复算同一官方 1,147 题。保留各策略归档的最终程序、表格处理与声明尺度，替换执行器后，主表八条策略的逐题判定完全一致。只交算式和官方原表给 Inspect 原生评分时，紧凑级联为 814，作者 Cascade Routing 为 804，两条固定双强模型为 800 和 798。作者级联的配对准确率差为 +0.87 pp [−1.85, 3.54]，两条固定级联的区间也均跨零。DeepSeek 直跑为 762（差 +4.53 pp [1.68, 7.26]）。CAR 和两个 BudgetVerify 分别为 622，三者保留同一份编译后的 ODA 草稿。区间均按报告簇配对。
 
 丢弃尺度字段时，紧凑单答与级联分别为 821、814（救回 38、错改 45，差 −0.61 pp [−2.28, 0.98]）。把 `percent` 声明按实际常量 `0.01` 写成程序末步乘法后，保留官方原表的 Inspect 评分变为 822、866；作者 Cascade Routing 为 804（差 +5.41 pp [2.80, 7.97]）。各策略逐题判定与执行后再应用尺度一致。级联另有一题依赖原表格处理，完整契约为 867。再使用 0.1% 相对容差时，单答、紧凑级联、作者级联为 825、868、807。早期 808 的结果使用了错误的乘数 100，已撤回。实验冻结接管与采纳，无新增推理或计费。源码与回执位于 GB10 `analysis/related_work_v1/inspect_finqa_66be93f/`。[Inspect Evals 实验记录](https://ukgovernmentbeis.github.io/inspect_evals/evals/finqa/index.html#evaluation-report) · [冻结评分源码](https://github.com/yaokaiy/inspect-finqa/blob/66be93f24467f50f916df6a2149079214a83ba70/src/finqa/scorer.py)
