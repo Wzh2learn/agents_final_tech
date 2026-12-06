@@ -95,11 +95,40 @@ def stats(items):
     }
 
 
+def closed_pairs(source, contract, accepted):
+    """Reuse complete two-arm blocks only. Keep partial attempts in their original ledger."""
+    if source is None:
+        return []
+    source = source.resolve()
+    if not source.is_relative_to(STUDY / 'serving'):
+        raise ValueError('Resume measurements must come from the private paper-timing directory')
+    old = load(source / 'run.json')
+    if any(old.get(field) != value for field, value in contract.items()):
+        raise ValueError('The previous timing run used a different treatment or panel')
+    rows = {}
+    for line in (source / 'routes.jsonl').read_text(encoding='utf-8').splitlines():
+        row = json.loads(line)
+        key = row['dataset'], row['arm'], row['id']
+        if key in rows:
+            raise ValueError('Duplicate previous timing route')
+        rows[key] = row
+    paired = []
+    for dataset, items in accepted.items():
+        for offset in range(0, len(items), 32):
+            block = offset // 32
+            keys = [(dataset, arm, row['id']) for arm in ('n1', 'n4') for row in items[offset:offset+32]]
+            if all((source / f'{dataset}_{block}_{arm}.json').is_file() for arm in ('n1', 'n4')) and all(
+                    key in rows and rows[key]['status'] == 'complete' and rows[key]['block'] == block for key in keys):
+                paired.extend({**rows[key], 'prior_receipts': str(source)} for key in keys)
+    return paired
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--serving', type=Path, help='Omit for the standalone 26-request direct follow-up')
+    parser.add_argument('--continue-from', type=Path, help='Resume from previously closed two-arm blocks')
     args = parser.parse_args()
     root = args.out.resolve()
     if not root.is_relative_to(STUDY / 'serving') or not (STUDY / 'serving/official_timing_queue_retired.json').is_file():
@@ -118,26 +147,31 @@ def main():
     provider_profile = school.read_profile(provider_path, digest_file(provider_path))
     public, gold, panel = read_panel(BENCHMARK / 'panel/eval', None)
     accepted, outage, old, plans = accepted_inputs(public, gold, panel, provider_path)
+    n_values = (1, JOINT_N) if args.serving else ()
+    contract = {'prefix': PREFIX, 'accepted_plans': plans, 'original_serving': ORIGINAL_PROFILE,
+                'gate': digest_file(gate_path), 'provider': digest_file(provider_path),
+                'sampling': list(n_values), 'follow_up_only': not args.serving,
+                'scheduled_direct_requests': 0 if args.serving else len(outage), 'workers': 4}
+    reused = closed_pairs(args.continue_from, contract, accepted)
+    if args.continue_from and (not args.serving or not reused):
+        raise ValueError('A continuation requires live serving and at least one closed paired block')
     if args.check:
-        print(json.dumps({'prefix': PREFIX, 'direct_502': len(outage), 'plans': plans,
-                          'original_serving': ORIGINAL_PROFILE, 'gate': digest_file(gate_path)}))
+        print(json.dumps({**contract, 'direct_502': len(outage), 'reused_routes': len(reused)}))
         return
     root.mkdir(mode=0o700)
     run = root / 'run.json'
-    n_values = (1, JOINT_N) if args.serving else ()
-    freeze(run, {'prefix': PREFIX, 'accepted_plans': plans, 'original_serving': ORIGINAL_PROFILE,
-                 'gate': digest_file(gate_path), 'provider': digest_file(provider_path),
-                 'sampling': list(n_values), 'follow_up_only': not args.serving,
-                 'scheduled_direct_requests': 0 if args.serving else len(outage), 'workers': 4})
+    max_work = 2700 if args.continue_from else THERMAL_CLOUD_AWARE_DUTY['max_work_seconds']
+    freeze(run, {**contract, 'reused_routes': len(reused), 'thermal_elapsed_limit_seconds': max_work})
     run_digest = digest_file(run)
     seed = {row['id']: JOINT_SEED + 8 * i for i, row in enumerate(public)}
     base = 'http://127.0.0.1:18157/v1'
     config = SimpleNamespace(base=base, opencode=Path.home() / '.opencode/bin/opencode',
                              metric_dir=METRIC, compare_baselines=False, retry_bun_startup=False)
     lock = Lock()
-    entries = {}
+    entries = {(row['dataset'], row['id'], row['arm']): row for row in reused}
     thermal = thermal_arm_guard(GUARD, root / 'thermal.jsonl',
-                               {**THERMAL_CLOUD_AWARE_DUTY, 'script_sha256': digest_file(GUARD)})
+                               {**THERMAL_CLOUD_AWARE_DUTY, 'max_work_seconds': max_work,
+                                'script_sha256': digest_file(GUARD)})
     key = os.environ.get('BUPT_API_KEY')
     if not key:
         raise ValueError('The authorized campus key is missing from the model process environment')
@@ -183,11 +217,16 @@ def main():
 
         with ThreadPoolExecutor(max_workers=4) as pool, (root / 'routes.jsonl').open('x', encoding='utf-8') as stream:
             if args.serving:
+                for row in reused:
+                    stream.write(json.dumps(row) + '\n')
+                stream.flush()
                 for dataset, rows in accepted.items():
                     for offset in range(0, len(rows), 32):
                         block = offset // 32
                         for n in n_values if (block + (dataset == 'tatqa')) % 2 == 0 else n_values[::-1]:
-                            capture(rows[offset:offset + 32], f'n{n}', n, block)
+                            selected = rows[offset:offset + 32]
+                            if not all((dataset, row['id'], f'n{n}') in entries for row in selected):
+                                capture(selected, f'n{n}', n, block)
             else:
                 capture(outage, 'direct-502-followup', JOINT_N, 0)
         final_posts, final_tokens = school.charged(budget.rows)

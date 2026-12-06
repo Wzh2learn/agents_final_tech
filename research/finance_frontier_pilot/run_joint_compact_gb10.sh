@@ -79,7 +79,7 @@ case ${1:-} in
         ;;
     --submission-prefix-timing)
         shift
-        [[ $# == 0 && $panel == "$study/data/official" &&
+        [[ ( $# == 0 || ( $# == 2 && $1 == --continue-from ) ) && $panel == "$study/data/official" &&
            -f "$study/serving/official_timing_queue_retired.json" &&
            -s ${GB10_THERMAL_GUARD_SCRIPT:-} && -n ${GB10_THERMAL_HOLD_FILE:-} &&
            ! -e $GB10_THERMAL_HOLD_FILE && ! -L $GB10_THERMAL_HOLD_FILE ]]
@@ -767,7 +767,7 @@ elif ((prefill_request_control)); then
         --metric-dir "$metric" >"$out/eval.log" 2>&1
 elif ((submission_prefix_timing)); then
     "$python" -B -u "$driver/submission_prefix_timing.py" --out "$out/measurements" \
-        --serving "$out/serving_profile.json" >"$out/eval.log" 2>&1
+        --serving "$out/serving_profile.json" "$@" >"$out/eval.log" 2>&1
 elif ((output_budget_control)); then
     budget_control >"$out/eval.log" 2>&1
 elif [[ -n $native_decode_arm ]]; then
