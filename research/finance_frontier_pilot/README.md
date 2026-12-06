@@ -18,6 +18,8 @@
 
 ## 专家审阅入口
 
+正式四槽计时按 [当时冻结的运行器](https://github.com/Wzh2learn/agents_final_tech/tree/f577bc05/research/finance_frontier_pilot) 复核。
+
 1. 先读[现役稿](MANUSCRIPT.md)与[全量准确率和 Token 图](figures/accuracy_cost.pdf)。核心方法是来源隔离的执行对齐短程序训练，加同一套四候选选答与有限教师接管。历史 3,000 题权重首答为 822/1,147、605/718，级联为 867/1,147、621/718。TAT-QA 相对最强固定双模型少 5 道正确，完整计量的共同题上少用 59.2% tokens。
 2. 再看[正式在线时延](MANUSCRIPT.md#34-online-latency)与[已验收三轴图](figures/paired_online_effects.pdf)。旧权重给出全量准确率和用量，续训权重给出 FinQA96/TAT-QA64 同条件时延。该前缀同预算 Risk 在两库均与一致性门控同分，独立在线 Risk 时延待测。当前前缀支持部分对手上的优势，全量三轴支配仍待验证。
 3. 核对[错因和可修范围](MANUSCRIPT.md#4-discussion)。TAT-QA 有一组错误四候选都一致，强教师能补回缺失取数。条件尺度规则达 592/718，执行对齐训练达 605/718，增量区间跨零。现役 TRAIN 对照拟用相同题目比较数值与坐标监督，分开检查正确候选覆盖、位置、尺度换写、选答和推理成本。

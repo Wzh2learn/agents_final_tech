@@ -17,7 +17,7 @@ def plotting(monkeypatch):
     return plot_frontiers
 
 
-def write_joint_pareto_fixture(plotting, root, monkeypatch, *, timed=3, all_missing=False):
+def write_joint_pareto_fixture(plotting, root, monkeypatch, *, timed=3, all_missing=False, steady_workers=None):
     from benchmark_actions import action_cost
     from cohorts import UPSTREAM
     import live_policy_timing as timing
@@ -30,13 +30,19 @@ def write_joint_pareto_fixture(plotting, root, monkeypatch, *, timed=3, all_miss
             'panel': {'public.jsonl': 'a' * 64, 'references.jsonl': 'b' * 64},
             'official_source': {'split': 'test', 'sha256': UPSTREAM['finqa'][2], 'source_questions': 3,
                                 'path': str(root / 'not-copied-source.json')}}
+    steady = {} if steady_workers is None else {
+        'joint_workers': steady_workers, 'joint_steady_block': 32,
+        'actor_store_scope': timing.ISOLATED_ACTOR_STORE, 'local_selection': 'confidence-rerank-v1',
+    }
+    if steady:
+        plan.update(schema=timing.JOINT_STEADY_PLAN, driver_sha256={'live_policy_timing.py': 'c' * 64}, **steady)
     plan_path = root / 'joint_plan.json'
     plan_path.write_text(json.dumps(plan), encoding='utf-8')
     shard = root / 'shards/00000'
     shard.mkdir(parents=True)
     (shard / 'run.json').write_text(json.dumps({
-        'schema': 'finance-live-joint-timing-shard-v1', 'joint_plan_sha256': plotting.digest(plan_path),
-        'case_offset': 0, 'case_order': order,
+        'schema': timing.JOINT_STEADY_SHARD if steady else 'finance-live-joint-timing-shard-v1',
+        'joint_plan_sha256': plotting.digest(plan_path), 'case_offset': 0, 'case_order': order, **steady,
     }), encoding='utf-8')
     outcomes = []
     # Compact, DeepSeek, CAR and TabFM can be non-dominated in 3-D even when a 2-D projection hides one.
@@ -49,20 +55,28 @@ def write_joint_pareto_fixture(plotting, root, monkeypatch, *, timed=3, all_miss
             (shard / path).parent.mkdir(parents=True)
             (shard / path).write_text('{}', encoding='utf-8')
             usage = None if (j == 6 and (i == 2 or all_missing)) else {'total': tokens}
-            call = {'usage': usage, 'elapsed_seconds': .1, 'path': path.as_posix()}
+            call = {'usage': usage, 'elapsed_seconds': (.3 if j == 1 else .1) + .2 * i, 'path': path.as_posix()}
             executable = i < correct or i == 2
             records[name] = {'status': 'complete', 'result': {'strict': executable or (j == 3 and i == 1),
                                                              'executable': executable},
                              'wall_seconds': wall if i < 2 else wall + 30,
                              'calls': {'solve': call}, 'cost': action_cost([call])}
-        outcomes.append({**case, 'dataset': 'finqa', 'complete_pair': True, 'policies': records})
+        row = {**case, 'dataset': 'finqa', 'complete_pair': True, 'policies': records}
+        if steady:
+            for record in records.values():
+                record['actor_slot'] = i
+            row.update(block_index=0, block_size=len(order), block_slot=i)
+            if i == 0:
+                row['arm_batches'] = {name: {'attempted_routes': len(order), 'complete_routes': len(order)} for name in arms}
+        outcomes.append(row)
     (shard / 'outcomes.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in outcomes), encoding='utf-8')
     return plan_path, shard
 
 
 def test_joint_pareto_matches_all_eight_methods_on_one_usage_cohort(plotting, monkeypatch, tmp_path):
     write_joint_pareto_fixture(plotting, tmp_path, monkeypatch)
-    rows = {row['policy']: row for row in plotting.load_joint_pareto(tmp_path)}
+    paired = []
+    rows = {row['policy']: row for row in plotting.load_joint_pareto(tmp_path, paired_rows=paired)}
     assert set(rows) == set(plotting.JOINT_PARETO_LABELS)
     assert {row['scope'] for row in rows.values()} == {'full_official'}
     assert {(row['timed_n'], row['common_cost_complete_n']) for row in rows.values()} == {(3, 2)}
@@ -72,12 +86,40 @@ def test_joint_pareto_matches_all_eight_methods_on_one_usage_cohort(plotting, mo
     compact = rows['joint-compact']
     assert compact['common_request_tokens'] == 20 and compact['timed_total_request_tokens'] == 30
     assert compact['common_mean_wall_seconds'] == 4 and compact['timed_mean_wall_seconds'] == 14
+    assert compact['common_mean_call_seconds'] == pytest.approx(.2)
+    assert compact['timed_mean_call_seconds'] == pytest.approx(.3)
+    assert compact['common_mean_wall_minus_calls_seconds'] == pytest.approx(3.8)
+    assert compact['timed_mean_wall_minus_calls_seconds'] == pytest.approx(13.7)
     assert compact['common_strict_executable'] == 1 and compact['timed_strict_executable'] == 2
     unknown = next(row for row in rows.values() if row['timed_unknown_usage_calls'])
     assert unknown['timed_unknown_usage_questions'] == 1 and unknown['timed_total_request_tokens'] is None
     assert unknown['timed_known_request_tokens'] == unknown['common_request_tokens']
     gbm = rows['budgetverify-gbm-compiled']
     assert gbm['common_strict_correct'] == 2 and gbm['common_strict_executable'] == 1
+    comparisons = {row['comparator']: row for row in paired}
+    assert set(comparisons) == set(rows) - {'joint-compact'}
+    assert {row['common_cost_complete_n'] for row in paired} == {2}
+    assert {row['comparison_cohort'] for row in paired} == {'all_eight_common_metered'}
+    deepseek = comparisons['deepseek-direct']
+    assert deepseek['timing_scope'] == 'full_official' and deepseek['timed_n'] == 3
+    assert (deepseek['recovered_strict_executable'], deepseek['harmed_strict_executable']) == (0, 1)
+    assert deepseek['delta_strict_executable_pp'] == -50
+    assert deepseek['delta_request_tokens_per_question'] == -20
+    assert deepseek['delta_wall_seconds_per_question'] == 1
+    assert deepseek['delta_call_seconds_per_question'] == pytest.approx(-.2)
+    assert deepseek['delta_wall_minus_calls_seconds_per_question'] == pytest.approx(1.2)
+    assert deepseek['tokens_ci_lower_per_question'] == -20 and deepseek['wall_ci_upper_seconds_per_question'] == 1
+    assert deepseek['point_dominance'] == 'tradeoff'
+    assert comparisons['budgetverify-tabfm-compiled']['point_dominance'] == 'tie'
+    assert comparisons['author-cascade']['point_dominance'] == 'proposed'
+
+
+@pytest.mark.parametrize('workers', [4, 6, 8])
+def test_joint_pareto_reads_rolling_plan_without_current_driver_digest(plotting, monkeypatch, tmp_path, workers):
+    write_joint_pareto_fixture(plotting, tmp_path, monkeypatch, steady_workers=workers)
+    rows = plotting.load_joint_pareto(tmp_path)
+    assert len(rows) == 8
+    assert {(row['scheduling'], row['joint_workers'], row['frozen_block_size']) for row in rows} == {('rolling', workers, 32)}
 
 
 def test_joint_pareto_partial_cli_labels_scope_and_writes_three_artifacts(plotting, monkeypatch, tmp_path):
@@ -92,14 +134,72 @@ def test_joint_pareto_partial_cli_labels_scope_and_writes_three_artifacts(plotti
         rows = list(csv.DictReader(stream, delimiter='\t'))
     assert len(rows) == 8
     assert {(row['scope'], row['timed_n'], row['official_n']) for row in rows} == {('partial_frozen_prefix', '2', '3')}
+    assert {(row['scheduling'], row['frozen_block_size']) for row in rows} == {('serial', '1')}
     assert output.with_name('live_pareto.pdf').read_bytes().startswith(b'%PDF')
     assert output.with_name('live_pareto.png').read_bytes().startswith(b'\x89PNG')
+    with output.with_name('live_pareto_paired.tsv').open(encoding='utf-8') as stream:
+        paired = list(csv.DictReader(stream, delimiter='\t'))
+    assert len(paired) == 7
+    assert {(row['timing_scope'], row['common_cost_complete_n'], row['official_n']) for row in paired} == {
+        ('partial_frozen_prefix', '2', '3'),
+    }
+
+
+def test_joint_pareto_rejects_mixing_rolling_and_wave_schedules(plotting, monkeypatch, tmp_path, capsys):
+    def load(path, *, allow_partial, paired_rows):
+        dataset = path.name
+        return [{'dataset': dataset, 'joint_workers': 4, 'actor_store_scope': 'isolated',
+                 'local_selection': 'same-selection', 'scheduling':
+                 'rolling' if dataset == 'finqa' else 'wave', 'frozen_block_size': 32 if dataset == 'finqa' else 4}]
+
+    monkeypatch.setattr(plotting, 'load_joint_pareto', load)
+    monkeypatch.setattr(sys, 'argv', ['plot_frontiers', '--joint-pareto', 'finqa', 'tatqa',
+                                     '--output', str(tmp_path / 'export/live')])
+    with pytest.raises(SystemExit) as exit_state:
+        plotting.main()
+    assert exit_state.value.code == 2
+    assert 'one load protocol' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('scope, changed', [
+    ('full_official', 'gate_sha256'),
+    ('full_official', 'transport_relocation'),
+    ('partial_frozen_prefix', 'gate_sha256'),
+    ('partial_frozen_prefix', 'transport_relocation'),
+])
+def test_joint_pareto_rejects_mixed_workloads(plotting, monkeypatch, tmp_path, capsys, scope, changed):
+    def load(path, *, allow_partial, paired_rows):
+        plan = {'gate_sha256': 'a' * 64, 'serving_sha256': 'b' * 64}
+        if path.name == 'tatqa':
+            plan[changed] = 'c' * 64 if changed == 'gate_sha256' else {
+                'archived_endpoint': 'http://127.0.0.1:8001/v1',
+                'live_endpoint': 'http://127.0.0.1:8002/v1',
+                'live_serving_sha256': 'd' * 64,
+            }
+        return [{'dataset': path.name, 'scope': scope, 'joint_workers': 4, 'actor_store_scope': 'isolated',
+                 'scheduling': 'rolling', 'frozen_block_size': 32, 'local_selection': 'same-selection',
+                 'shared_workload_sha256': plotting.joint_workload_sha256(plan)}]
+
+    monkeypatch.setattr(plotting, 'load_joint_pareto', load)
+    monkeypatch.setattr(plotting, 'render_joint_pareto', lambda *args: None)
+    monkeypatch.setattr(plotting, 'write_joint_pareto', lambda *args: None)
+    cli = ['plot_frontiers', '--joint-pareto', 'finqa', 'tatqa', '--output', str(tmp_path / 'export/live')]
+    if scope == 'partial_frozen_prefix':
+        cli.append('--allow-partial')
+    monkeypatch.setattr(sys, 'argv', cli)
+    with pytest.raises(SystemExit) as exit_state:
+        plotting.main()
+    assert exit_state.value.code == 2
+    assert 'same gate, compiler and serving profiles' in capsys.readouterr().err
 
 
 def test_joint_pareto_keeps_full_denominator_when_no_common_cost_cohort(plotting, monkeypatch, tmp_path):
     write_joint_pareto_fixture(plotting, tmp_path, monkeypatch, all_missing=True)
-    rows = plotting.load_joint_pareto(tmp_path)
+    paired = []
+    rows = plotting.load_joint_pareto(tmp_path, paired_rows=paired)
     assert {row['timed_n'] for row in rows} == {3}
+    assert len(paired) == 7
+    assert all(case['point_dominance'] == 'unavailable' and case['delta_strict_executable_pp'] is None for case in paired)
     assert {row['common_cost_complete_n'] for row in rows} == {0}
     assert all(row['on_three_axis_frontier'] is None and row['common_request_tokens'] is None for row in rows)
 

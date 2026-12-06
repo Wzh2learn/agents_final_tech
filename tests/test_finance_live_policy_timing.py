@@ -3,7 +3,7 @@ from contextlib import ExitStack, nullcontext
 import json
 from pathlib import Path
 import sys
-from threading import Barrier
+from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 
 import pytest
@@ -560,11 +560,17 @@ def test_wave_reports_final_remainder_separately(timing, question, monkeypatch, 
     assert strata['2']['arms']['local']['local_call_cost']['known_tokens'] == 48
 
 
-def test_wave_startup_lock_is_an_incomplete_attempt_without_retry(timing, question, monkeypatch, tmp_path):
-    args = SimpleNamespace(metric_dir=None, joint_workers=2)
+@pytest.mark.parametrize(('exit_code', 'stderr', 'failure_type'), [
+    (1, 'Unexpected error: database is locked', 'TimingLocalStorageLocked'),
+    (-5, 'Bun panic: segmentation fault', 'TimingLocalActorCrash'),
+])
+def test_wave_startup_failure_is_an_incomplete_attempt_without_retry(
+    timing, question, monkeypatch, tmp_path, exit_code, stderr, failure_type,
+):
+    args = SimpleNamespace(metric_dir=None, joint_workers=2, compare_baselines=True, base='unused')
     rows = [{**question, 'id': str(index)} for index in range(3)]
-    order = ('model-length', 'startup', 'later')
-    calls = []
+    order = ('model-length', 'model-stop', 'startup', 'later')
+    calls, health_checks = [], []
 
     def recorded(_, prompt, target, __):
         policy = target.parent.name
@@ -573,10 +579,12 @@ def test_wave_startup_lock_is_an_incomplete_attempt_without_retry(timing, questi
         receipt = call_receipt('invalid', tokens=12)
         if policy == 'model-length':
             receipt['finish'] = ['length']
+        elif policy == 'model-stop' and prompt == '0':
+            receipt = call_receipt('Final program: add(1, 2)', tokens=None)
         elif policy == 'startup' and prompt == '0':
-            receipt.update(exit_code=1, finish=[], usage=None, text='')
+            receipt.update(exit_code=exit_code, finish=[], usage=None, text='')
             (target / 'raw.jsonl').write_bytes(b'')
-            (target / 'stderr.txt').write_text('Unexpected error\n\ndatabase is locked\n', encoding='utf-8')
+            (target / 'stderr.txt').write_text(stderr, encoding='utf-8')
         (target / 'call.json').write_text(json.dumps(receipt), encoding='utf-8')
         return receipt
 
@@ -587,23 +595,229 @@ def test_wave_startup_lock_is_an_incomplete_attempt_without_retry(timing, questi
         return {'submission': parse_dsl(timing.deliver(receipt)), 'calls': ['low']}, row
 
     monkeypatch.setattr(timing, 'recorded_call', recorded)
+    monkeypatch.setattr(timing, 'wait_service', lambda *args: health_checks.append(args))
     with pytest.raises(RuntimeError, match='timing wave failed'):
         timing.collect_cases(args, tmp_path, [(row, order) for row in rows],
                              {('finqa', row['id']): {'exe_ans': 3} for row in rows}, {'solve': None}, {},
                              SimpleNamespace(rows=[]), 'fixture', 'run', {policy: select for policy in order})
 
-    assert Counter(calls) == Counter((policy, row['id']) for policy in order[:2] for row in rows[:2])
+    assert Counter(calls) == Counter((policy, row['id']) for policy in order[:3] for row in rows[:2])
     attempts = [json.loads(line) for line in (tmp_path / 'outcomes.jsonl').read_text(encoding='utf-8').splitlines()]
     assert [attempt['complete_pair'] for attempt in attempts] == [False, False]
     assert all(attempt['policies']['model-length']['status'] == 'complete' for attempt in attempts)
+    assert all(attempt['policies']['model-stop']['status'] == 'complete' for attempt in attempts)
+    assert attempts[0]['policies']['model-stop']['result']['strict']
+    assert not attempts[1]['policies']['model-stop']['result']['strict']
+    assert not health_checks
     failed = attempts[0]['policies']['startup']
-    assert (failed['status'], failed['failure_type']) == ('incomplete_error', 'TimingLocalStorageLocked')
+    assert (failed['status'], failed['failure_type']) == ('incomplete_error', failure_type)
     receipt = tmp_path / failed['calls']['low']['path']
     assert receipt.is_file() and (receipt.parent / 'raw.jsonl').stat().st_size == 0
-    assert 'database is locked' in (receipt.parent / 'stderr.txt').read_text(encoding='utf-8')
+    assert json.loads(receipt.read_bytes())['exit_code'] == exit_code
+    assert (receipt.parent / 'stderr.txt').read_text(encoding='utf-8') == stderr
     summary = json.loads((tmp_path / 'collection.json').read_text(encoding='utf-8'))
     assert summary['stop_reason'] == 'route_error' and summary['complete_paired_questions'] == 0
-    assert summary['all_attempt_cost']['calls'] == 4 and summary['all_attempt_cost']['unknown_usage_calls'] == 1
+    assert summary['all_attempt_cost']['calls'] == 6 and summary['all_attempt_cost']['unknown_usage_calls'] == 2
+
+
+@pytest.mark.parametrize(('initial_code', 'short_wait_status', 'waits'), [
+    (0, 'READY', [300]),
+    (1, 'COOLING', [300]),
+    (2, 'READY', [900]),
+    (0, 'HOT', [300, 900]),
+    (0, 'UNKNOWN', [300, 900]),
+])
+def test_short_thermal_gate_uses_full_wait_on_unsafe_samples(timing, monkeypatch, tmp_path,
+                                                           initial_code, short_wait_status, waits):
+    script = tmp_path / 'guard.py'
+    script.write_text('guard', encoding='utf-8')
+    log = tmp_path / 'thermal.jsonl'
+    calls = []
+
+    def run(command, **_):
+        args = command[2:]
+        calls.append(args)
+        if args[0] == 'sample':
+            statuses = {0: 'READY', 1: 'COOLING', 2: 'HOT'}
+            return timing.subprocess.CompletedProcess(command, initial_code,
+                                                       stdout=(json.dumps({'status': statuses[initial_code]}) + '\n').encode())
+        seconds = int(args[args.index('--seconds') + 1])
+        status = short_wait_status if seconds == 300 else 'READY'
+        with log.open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps({'status': status}) + '\n' + json.dumps({'status': 'READY'}) + '\n')
+        return timing.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(timing.subprocess, 'run', run)
+    profile = {**timing.THERMAL_DUTY, 'schema': 'gb10-pre-arm-thermal-pilot-v1', 'cooldown_seconds': 300,
+               'unsafe_cooldown_seconds': 900, 'script_sha256': timing.digest_file(script)}
+    receipt = timing.thermal_arm_guard(script, log, profile)()
+
+    assert calls[0] == ['sample', '--nvidia-smi-telemetry']
+    assert [int(args[args.index('--seconds') + 1]) for args in calls[1:]] == waits
+    assert all(args[args.index('--stable-seconds') + 1] == '180' for args in calls[1:])
+    assert receipt['thermal_cooldown_seconds'] == waits[-1]
+
+
+@pytest.mark.parametrize(('policy', 'sample_code', 'sample_status', 'expected_wait'), [
+    ('deepseek-direct', 0, 'READY', None),
+    ('ds-first', 0, 'READY', None),
+    ('qwen-first', 0, 'READY', None),
+    ('joint-compact', 0, 'READY', 300),
+    ('author-cascade', 0, 'READY', 300),
+    ('ds-first', 1, 'COOLING', 300),
+    ('ds-first', 2, 'HOT', 900),
+    ('ds-first', 0, 'COOLING', 300),
+])
+def test_cloud_aware_gate_waives_only_ready_cloud_interval(timing, monkeypatch, tmp_path,
+                                                         policy, sample_code, sample_status, expected_wait):
+    script = tmp_path / 'guard.py'
+    script.write_text('guard', encoding='utf-8')
+    log = tmp_path / 'thermal.jsonl'
+    waits = []
+    clock = 0
+    samples = iter([(0, 'READY'), (sample_code, sample_status), (0, 'READY')])
+
+    def run(command, **_):
+        args = command[2:]
+        if args[0] == 'sample':
+            code, status = next(samples)
+            return timing.subprocess.CompletedProcess(command, code,
+                                                       stdout=(json.dumps({'status': status}) + '\n').encode())
+        seconds = int(args[args.index('--seconds') + 1])
+        assert args[args.index('--stable-seconds') + 1] == '180'
+        waits.append(seconds)
+        with log.open('a', encoding='utf-8') as stream:
+            stream.write('{"status":"READY"}\n')
+        return timing.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(timing.subprocess, 'run', run)
+    monkeypatch.setattr(timing, 'monotonic', lambda: clock)
+    profile = {**timing.THERMAL_CLOUD_AWARE_DUTY, 'script_sha256': timing.digest_file(script)}
+    gate = timing.thermal_arm_guard(script, log, profile)
+    initial = gate('deepseek-direct')
+    assert initial['thermal_cooldown_reason'] == 'initial' and not initial['elapsed_cooldown_skipped']
+    clock += profile['max_work_seconds']
+    receipt = gate(policy)
+    assert receipt['thermal_cooldown_seconds'] == expected_wait
+    assert receipt['elapsed_cooldown_skipped'] == (expected_wait is None)
+    if expected_wait is None:
+        assert receipt['thermal_cooldown_reason'] is None
+        assert gate('joint-compact')['thermal_cooldown_reason'] == 'interval'
+        assert waits == [300, 300]  # The cloud waiver did not reset the local interval.
+    else:
+        assert waits == [300, expected_wait]
+
+
+def test_short_thermal_plan_is_frozen_to_the_isolated_workload(timing, question, monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, 'fcntl', SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=lambda *_: None))
+    args = SimpleNamespace(namespace='timed', cases=32, offset=0)
+    cases = [(dict(question, id=str(index)), timing.JOINT_POLICIES) for index in range(32)]
+    plan = {'schema': timing.JOINT_STEADY_PLAN, 'joint_workers': 4, 'joint_steady_block': 32,
+            'actor_store_scope': timing.ISOLATED_ACTOR_STORE, 'local_selection': 'confidence-rerank-v1',
+            'transport_relocation': {'live_endpoint': 'http://127.0.0.1:18158/v1'},
+            'case_order': [{'id': row['id'], 'report': row['report'], 'policy_order': list(order)} for row, order in cases]}
+    plan.update(thermal_guard={**timing.THERMAL_DUTY, 'script_sha256': 'a' * 64})
+    pilot = {**plan, 'thermal_guard': {**timing.THERMAL_PILOT_DUTY, 'script_sha256': 'a' * 64}}
+    bounded = {**plan, 'thermal_guard': {**timing.THERMAL_BOUNDED_DUTY, 'script_sha256': 'a' * 64}}
+    cloud_aware = {**plan, 'thermal_guard': {**timing.THERMAL_CLOUD_AWARE_DUTY, 'script_sha256': 'a' * 64}}
+    assert timing.joint_block_width(pilot) == 32
+    assert timing.joint_block_width(bounded) == 32
+    assert timing.joint_block_width(cloud_aware) == 32
+    for changed in ({'joint_workers': 6}, {'transport_relocation': None}):
+        with pytest.raises(ValueError, match='frozen rolling thermal protocol'):
+            timing.joint_block_width({**pilot, **changed})
+        with pytest.raises(ValueError, match='frozen rolling thermal protocol'):
+            timing.joint_block_width({**bounded, **changed})
+        with pytest.raises(ValueError, match='frozen rolling thermal protocol'):
+            timing.joint_block_width({**cloud_aware, **changed})
+    with pytest.raises(ValueError, match='frozen rolling thermal protocol'):
+        timing.joint_block_width({**cloud_aware, 'thermal_guard': {
+            **cloud_aware['thermal_guard'], 'elapsed_cooldown_exempt_policies': ['joint-compact']}})
+    with ExitStack() as resources:
+        timing.joint_shard(args, tmp_path, resources, plan, cases)
+    with ExitStack() as resources, pytest.raises(ValueError, match='Frozen request differs'):
+        timing.joint_shard(args, tmp_path, resources, pilot, cases)
+    with ExitStack() as resources, pytest.raises(ValueError, match='Frozen request differs'):
+        timing.joint_shard(args, tmp_path, resources, bounded, cases)
+    with ExitStack() as resources, pytest.raises(ValueError, match='Frozen request differs'):
+        timing.joint_shard(args, tmp_path, resources, cloud_aware, cases)
+
+
+def test_cloud_aware_receipts_only_accept_cloud_waivers(timing):
+    group = {'rows': 4, 'thermal_wait_seconds': 1, 'thermal_cooldown_reason': None,
+             'thermal_cooldown_seconds': None, 'elapsed_cooldown_skipped': True}
+    batch = {**group, 'thermal_groups': [group]}
+    profile = timing.THERMAL_CLOUD_AWARE_DUTY
+    timing.validate_thermal_batch(batch, profile, 4, policy='deepseek-direct')
+    with pytest.raises(ValueError, match='cloud'):
+        timing.validate_thermal_batch(batch, profile, 4, policy='joint-compact')
+    with pytest.raises(ValueError, match='cloud'):
+        timing.validate_thermal_batch({**batch, 'elapsed_cooldown_skipped': False}, profile, 4, policy='qwen-first')
+    with pytest.raises(ValueError, match='cloud'):
+        timing.validate_thermal_batch({**batch, 'thermal_groups': [
+            {**group, 'thermal_cooldown_reason': 'interval', 'thermal_cooldown_seconds': 300}
+        ]}, profile, 4, policy='ds-first')
+
+
+@pytest.mark.parametrize('fail_after_first_group', [False, True])
+@pytest.mark.parametrize('cloud_aware', [False, True])
+def test_bounded_arm_drains_between_thermal_checks(timing, question, monkeypatch, fail_after_first_group, cloud_aware):
+    policy = 'deepseek-direct'
+    rows = [({**question, 'id': str(index)}, (policy,)) for index in range(6)]
+    finished, slots, guards = [], {}, []
+    clock = 0
+    cost = timing.action_cost([])
+
+    def guard(*args):
+        nonlocal clock
+        assert args == ((policy,) if cloud_aware else ())
+        guards.append(sorted(finished))
+        clock += 301
+        if len(guards) == 2 and fail_after_first_group:
+            raise RuntimeError('thermal hold')
+        receipt = {'thermal_wait_seconds': 301,
+                   'thermal_cooldown_reason': 'initial' if len(guards) == 1 else 'interval',
+                   'thermal_cooldown_seconds': 300}
+        if cloud_aware:
+            receipt['elapsed_cooldown_skipped'] = False
+        return receipt
+
+    def measure(row, policy, *, admitted, campus_lock, actor_slot):
+        index = int(row['id'])
+        assert actor_slot == index % 4
+        assert admitted == (301 if index < 4 else 602)
+        slots[index] = actor_slot
+        finished.append(index)
+        return {'status': 'complete', 'local_call_cost': cost, 'campus_call_cost': cost}, None, None
+
+    monkeypatch.setattr(timing, 'monotonic', lambda: clock)
+    monkeypatch.setattr(timing, 'grade_timed_route', lambda args, row, gold, item: item[0])
+    reports = list(timing.wave_reports(SimpleNamespace(), rows, {}, measure, 4, 0, steady_block=32,
+                                       thermal_check=guard, thermal_batch_rows=4, thermal_cloud_aware=cloud_aware))
+    assert guards == [[], [0, 1, 2, 3]]
+    assert len(reports) == 6
+    batch = reports[0][0]['arm_batches'][policy]
+    assert batch['thermal_wait_seconds'] == 602
+    assert batch['wall_seconds'] == 0
+    if fail_after_first_group:
+        assert set(slots) == set(range(4))
+        assert all(not row['complete_pair'] and reason == 'thermal_guard' for row, reason in reports)
+        assert [group['rows'] for group in batch['thermal_groups']] == [4]
+        assert batch['thermal_guard_error'] == 'RuntimeError'
+    else:
+        assert set(slots) == set(range(6))
+        assert all(row['complete_pair'] and reason is None for row, reason in reports)
+        assert [group['rows'] for group in batch['thermal_groups']] == [4, 2]
+        profile = timing.THERMAL_CLOUD_AWARE_DUTY if cloud_aware else timing.THERMAL_BOUNDED_DUTY
+        timing.validate_thermal_batch(batch, profile, 6, policy=policy)
+        for changed in (
+            {'thermal_groups': batch['thermal_groups'][:1]},
+            {'thermal_wait_seconds': 301},
+            {'thermal_groups': [batch['thermal_groups'][0], {**batch['thermal_groups'][1], 'rows': True}]},
+            {'thermal_groups': [batch['thermal_groups'][0], {**batch['thermal_groups'][1], 'thermal_cooldown_seconds': 1}]},
+        ):
+            with pytest.raises(ValueError, match='thermal'):
+                timing.validate_thermal_batch({**batch, **changed}, profile, 6, policy=policy)
 
 
 def test_joint_shard_preserves_legacy_plan_and_rejects_wave_mixing(timing, question, monkeypatch, tmp_path):
@@ -647,3 +861,134 @@ def test_isolated_wave_cannot_resume_a_shared_store_plan(timing, question, monke
                   'joint_workers': 2, 'case_offset': 0, 'case_order': plan['case_order']})
     with pytest.raises(ValueError, match='frozen actor stores'):
         timing.joint_history(shard.parent, isolated, digest)
+
+
+@pytest.mark.parametrize('workers', [4, 6, 8])
+def test_steady_refills_freed_slot_while_other_routes_run(timing, question, workers):
+    from concurrent.futures import ThreadPoolExecutor
+
+    block = [({**question, 'id': str(i)}, ('one-arm',)) for i in range(2 * workers)]
+    initial = Barrier(workers)
+    refilled = Event()
+    active, seen = {}, {}
+    checks = Lock()
+
+    def measure(row, policy, *, admitted, campus_lock, actor_slot):
+        index = int(row['id'])
+        with checks:
+            assert actor_slot not in active
+            active[actor_slot] = index
+            seen[index] = actor_slot
+        if index < workers:
+            initial.wait(timeout=5)
+        if index < workers - 1:
+            assert refilled.wait(timeout=5)
+        elif index == workers:
+            with checks:
+                assert active == {**{i: i for i in range(workers - 1)}, workers - 1: workers}
+            refilled.set()
+        with checks:
+            del active[actor_slot]
+        return {'status': 'complete'}, None, None
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        measured = timing.steady_arm(pool, block, 'one-arm', measure, workers, Lock())
+    assert set(measured) == set(range(2 * workers))
+    assert all(record[0]['status'] == 'complete' for record in measured.values())
+    assert seen[workers] == seen[workers - 1] == measured[workers][0]['actor_slot'] and not active
+
+
+@pytest.mark.parametrize('workers', [4, 6, 8])
+def test_steady_drains_but_does_not_admit_after_a_failed_route(timing, question, monkeypatch, workers):
+    from concurrent.futures import ThreadPoolExecutor
+
+    block = [({**question, 'id': str(i)}, ('one-arm',)) for i in range(workers + 2)]
+    initial = Barrier(workers)
+    release = Event()
+    real_wait = timing.wait
+    called, finished = [], []
+
+    def observe_failure(futures, **kwargs):
+        done, pending = real_wait(futures, **kwargs)
+        if any(future.result()[0]['status'] == 'incomplete_budget' for future in done):
+            release.set()
+        return done, pending
+
+    def measure(row, policy, **kwargs):
+        index = int(row['id'])
+        called.append(index)
+        initial.wait(timeout=5)
+        if index:
+            assert release.wait(timeout=5)
+        finished.append(index)
+        return {'status': 'complete' if index else 'incomplete_budget'}, None, None
+
+    monkeypatch.setattr(timing, 'wait', observe_failure)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        measured = timing.steady_arm(pool, block, 'one-arm', measure, workers, Lock())
+    assert set(measured) == set(called) == set(finished) == set(range(workers))
+    assert measured[0][0]['status'] == 'incomplete_budget'
+
+
+@pytest.mark.parametrize('workers', [4, 6, 8])
+def test_steady_history_resumes_only_after_full_32_blocks_and_accepts_real_tail(timing, question, monkeypatch, tmp_path, workers):
+    monkeypatch.setattr(timing, 'BOOTSTRAP_DRAWS', 20)
+    monkeypatch.setitem(sys.modules, 'fcntl', SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=lambda *_: None))
+    rows = [{**question, 'id': str(index), 'report': f'r{index}'} for index in range(35)]
+    cases = timing.joint_wave_cases(rows, 32)
+    order = [{'id': row['id'], 'report': row['report'], 'policy_order': list(arms)} for row, arms in cases]
+    mode = {'joint_workers': workers, 'joint_steady_block': 32, 'actor_store_scope': timing.ISOLATED_ACTOR_STORE,
+            'local_selection': 'confidence-rerank-v1'}
+    plan = {'schema': timing.JOINT_STEADY_PLAN, 'dataset': 'finqa', 'case_order': order, 'panel': 'fixture',
+            'measurement': 'fixture', **mode}
+    args = SimpleNamespace(metric_dir=None, joint_workers=workers, joint_steady_block=32,
+                           namespace='timed', cases=35, offset=0)
+    with ExitStack() as resources:
+        shard, todo, start, plan_hash = timing.joint_shard(args, tmp_path, resources, plan, cases)
+    assert todo == cases and start == 0
+    timing.freeze(shard / 'run.json', {'schema': timing.JOINT_STEADY_SHARD, 'joint_plan_sha256': plan_hash,
+                  'case_offset': 0, 'case_order': order, **mode})
+    actors = tuple({'solve': slot} for slot in range(workers))
+
+    def recorded(actor, prompt, target, contract):
+        assert 0 <= actor < workers
+        target.mkdir(parents=True)
+        (target / 'call.json').write_text('{}', encoding='utf-8')
+        return call_receipt('Final program: add(3, const_0)', tokens=12)
+
+    def select(row, call):
+        from scoring import parse_dsl
+        result = call('solve', 'solve', row['id'])
+        return {'submission': parse_dsl(result['text']), 'calls': ['solve']}, row
+
+    monkeypatch.setattr(timing, 'recorded_call', recorded)
+    from scoring import finqa
+
+    finqa.executor()  # Real setup loads this while replaying the baseline calibration.
+    gold = {('finqa', row['id']): {'exe_ans': 3} for row in rows}
+    selectors = {arm: select for arm in timing.JOINT_POLICIES}
+    timing.collect_cases(args, shard, cases, gold, actors[0], {}, SimpleNamespace(rows=[]), 'fixture', 'run',
+                         selectors, actor_slots=actors)
+    outcomes = shard / 'outcomes.jsonl'
+    lines = outcomes.read_text(encoding='utf-8').splitlines(keepends=True)
+    outcomes.write_text(''.join(lines[:31]), encoding='utf-8')
+    assert timing.joint_history(shard.parent, plan, plan_hash) == ([], 1)
+    outcomes.write_text(''.join(lines[:33]), encoding='utf-8')
+    accepted, attempts = timing.joint_history(shard.parent, plan, plan_hash)
+    assert attempts == 1 and [row['id'] for row in accepted] == [case['id'] for case in order[:32]]
+    assert {row['policies']['joint-compact']['actor_slot'] for row in accepted} == set(range(workers))
+    args.offset = 32
+    with ExitStack() as resources, pytest.raises(ValueError, match='Frozen request differs'):
+        timing.joint_shard(args, tmp_path, resources, {**plan, 'joint_workers': 8 if workers == 4 else 4}, cases)
+    with ExitStack() as resources:
+        tail, todo, start, pinned = timing.joint_shard(args, tmp_path, resources, plan, cases)
+    assert todo == cases[32:] and start == 32 and pinned == plan_hash
+    timing.freeze(tail / 'run.json', {'schema': timing.JOINT_STEADY_SHARD, 'joint_plan_sha256': plan_hash,
+                  'case_offset': start, 'case_order': order[start:], **mode})
+    timing.collect_cases(args, tail, todo, gold, actors[0], {}, SimpleNamespace(rows=[]), 'fixture', 'run',
+                         selectors, joint_offset=start, actor_slots=actors)
+    timing.publish_joint_progress(shard.parent.parent, plan, plan_hash)
+    collection = json.loads((shard.parent.parent / 'collection.json').read_text(encoding='utf-8'))
+    assert collection['schema'] == timing.JOINT_STEADY_FULL and collection['joint_steady_block'] == 32
+    assert {size: cohort['questions'] for size, cohort in collection['block_size_strata'].items()} == {'3': 3, '32': 32}
+    assert collection['complete_paired_questions'] == 35
