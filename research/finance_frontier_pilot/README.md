@@ -645,6 +645,8 @@ GB10 现役出表监听覆盖下一批验收，后继监听已启动，在旧监
 
 同一分片的 DeepSeek 直跑 32 份回执均为 HTTP 200，用量齐全。按冻结提示、编译和原生评分，直跑答对 21 道、用 68,689 tokens，紧凑级联答对 22 道、用 55,041 tokens。合并前两组已验收回执，96 道 FinQA 上分别为紧凑级联 72 道、179,355 tokens 与直跑 67 道、202,947 tokens。紧凑级联少用 11.6%，报告簇配对准确率差为 +5.21 pp [−3.96, 13.86]。以上为双臂复算，最新 32 道尚待整组八臂验收。见 GB10 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_deepseek_pair_readout_v1.json`。
 
+固定四槽 v3 中 DeepSeek 直跑的原始回复，只移除显式 DSL 解析后的编译修复。FinQA 已验收 64 道在两种设置下均答对 46 道。纳入新分片已完成的 32 道直跑，两者均答对 67/96，编译多执行 1 道。TAT-QA 已验收 64 道由 33→34，唯一救回来自表面格式，26 道 HTTP 502 在两臂均记为失败。去除传输失败后仍为 33→34/38。现役提示已经要求紧凑程序和显式尺度，这个复算估计该提示下的编译增量。旧全量记录的提示及编译路径另列。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/direct_deepseek_compiler_matched_v3.json`。
+
 同一分片作者 Cascade 的 26 次校内 Qwen 均完成。网关请求中位耗时 12.62 秒，网关结算至 OpenCode `step_finish` 中位 65.12 秒，其中 18 次超过 60 秒。`step_finish` 至写出调用回执的中位数为 0.51 秒。已排队的独立八题对照检验让该收尾阶段退出上游串行段的实际收益，现役分片沿用冻结调度。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_author_cloud_stage_v1.json`。
 
 用同一 OpenCode 二进制在回环地址重放原延迟 130.55、134.04 秒的两条 Qwen SSE。两条流分别含 3,643、1,035 个事件，逐条比较一次性发送与每事件间隔 1 ms。四次复放均逐字段复现正文、停止原因和用量，流结束到 `step_finish` 最长 0.21 秒，进程返回最长 0.35 秒。回复字节和本次分帧方式不足以复现长尾。回环保留相同字节，未保留校内链路、原始帧间隔与并发负载。零外部模型调用。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_qwen_sse_replay_v1.json`。
