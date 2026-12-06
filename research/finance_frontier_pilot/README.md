@@ -309,6 +309,8 @@ Thokal 的 FinNLP 2026 论文在同一 Mistral-7B 配置中对照固定的乘除
 
 将同一 718 题的参考推导通过现有四则 DSL 转写器和评分器离线复放。688 题存在可通过的参考程序，其中 474 题可直接沿用原标注尺度。紧凑级联的 97 道错题中有 81 道可通过；其中四个本地候选全错的 82 道里有 67 道可通过，且有 56 道无需改原尺度。这为继续提高正确算式的候选覆盖提供了直接证据。其余题包含参考式转换失败或执行值不匹配，能否用等价 DSL 表达仍未判定。参考推导仅用于离线归因。见 GB10 `analysis/confidence_official_replay_v1/tatqa_reference_dsl_reachability_v1.{py,json}`。
 
+固定同一批参考推导和 DSL 转写，再按声明尺度换算、以 0.1% 相对容差比较终值。718 道中有 659 道存在可执行且数值匹配的程序，实际级联的 97 道错题中有 80 道。这给出了当前转写所能构造的有效样本下界。参考程序只参与诊断，转写失败的题仍可能有等价表示。见 GB10 `analysis/confidence_official_replay_v1/tatqa_reference_dsl_numeric_reachability_v1.json`。[数值评分参照](https://arxiv.org/html/2311.14722v1#S4.SS1)
+
 在四个候选全错且参考式可执行的 67 题中，18 道可通过调整某个候选的尺度得分。其余 49 道中，12 道至少有一个候选写出了参考式的全部数值，5 道达到操作数多重集相同。剩下 37 道的所有候选均缺少至少一个参考数值，其中 1 道含隐式表格聚合。此处比较程序里明写的字面值，重值的来源坐标及等价公式的操作数不可由此推断。训练优先检查数值选择和绑定，其次是同值候选的算式组合。见 GB10 `analysis/confidence_official_replay_v1/tatqa_candidate_repair_taxonomy_v1.{py,json}`。
 
 在这 37 道上，取缺失参考操作数最少的候选，在公开表文的非标签位置查找其缺失数字。19 道可唯一定位全部缺失数字，5 道可全部找到但有同值歧义，13 道至少一个缺失数字无法定位。表文混合的 10 道全部能找到，9 道可全部唯一定位。该复算定位证据可达性，保留参考式可能经隐式计算或采用不同形式的情形。见 `analysis/confidence_official_replay_v1/tatqa_missing_operand_public_evidence_v1.{py,json}`。
