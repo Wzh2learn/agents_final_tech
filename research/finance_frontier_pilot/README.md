@@ -2,7 +2,7 @@
 
 **当前结论。** 原 3,000 题共享 8B 在两库全量的单答分别为 FinQA 822/1,147、TAT-QA 605/718，四采样级联分别为 867/1,147、621/718，TAT-QA 比最强固定双模型少 5 题。尺度对齐在 TAT-QA 官方评分下从 420 到 605，在尺度归一后的数值评分下从 410 到 585。
 
-**当前运行。** 四槽 v3 验收 FinQA 96/1,147、TAT-QA 64/718。FinQA 的 92 道八臂共同计费题上，紧凑级联对 DeepSeek 直跑为 68 对 65、170,749 对 191,348 tokens、28.21 对 120.73 秒／题。TAT-QA 全部 64 题上，紧凑级联对 DeepSeek→Qwen 为 56 对 58、69,502 对 98,075 tokens、8.86 对 74.12 秒／题。第 4 个 FinQA 目标块触发内存保护。已挂接恢复事件，27B 与 GPU 租约验收后接续独立的预填充及取数对照。见[同条件计时](#对标提速与温控试跑)。
+**当前运行。** 四槽 v3 验收 FinQA 96/1,147、TAT-QA 64/718。FinQA 的 92 道八臂共同计费题上，紧凑级联对 DeepSeek 直跑为 68 对 65、170,749 对 191,348 tokens、28.21 对 120.73 秒／题。TAT-QA 全部 64 题上，紧凑级联对 DeepSeek→Qwen 为 56 对 58、69,502 对 98,075 tokens、8.86 对 74.12 秒／题。FinQA 第四块的内存中断后，27B 已恢复，独立预填充和取数对照已进入温控准入。正式队列将随对照完成与 GPU 租约验收自动接续，下一预约为 TAT-QA 偏移 64 起的 64 题。见[同条件计时](#对标提速与温控试跑)。
 
 **Goal 接续。** 原权重的两库全量准确率与用量已齐，现役续训权重的同条件墙时继续采集。当前等预算回执对一致性门控相对同四候选 Risk 门控的独立优势证据不足。原权重在 TAT-QA 的已计费预算范围内，单答得分点估计更高，只有最低预算段的同时区间支持优势。现行权重在独立 TRAIN Hard112 上两路均为 98/112，单答少用 6.0% tokens。[采样与成本对照](#联合紧凑主力实验) · [官方全量准确率与用量](#已有官方全量结果) · [同条件计时](#对标提速与温控试跑)
 
@@ -677,6 +677,8 @@ GB10 现役出表监听覆盖下一批验收，后继监听已启动，在旧监
 
 12 月 6 日 14:40，FinQA 第四个目标块再次触发 32 GiB 宿主内存保护。快照记录一个 CAR 阶段的 OpenCode 进程占用约 38.0 GiB RSS，约 37.9 GiB 为匿名页，同时 vLLM engine 约占 3.2 GiB RSS。系统 OOM 计数当时为 0，Docker 记录 `OOMKilled=false`，内存守卫停掉 8B 后该进程的占用迅速回落。该次尝试保留原始回执，32 题完整配对为 0，校内调用为 0，已验收前缀保持 96／64。原生请求仍等待到 500 秒超时。独立验证了用户级 cgroup 能限制单个进程使用的内存。现役独立 TRAIN 对照接续等待原流程退场与 27B 验收，正式计时等待 OpenCode 内存处置验证。见 GB10 `shards/00004/collection.json` 和 `training/coordinate_operands_v1/{formal_memory_pressure_v1.json,local_controls_after_finqa96_memory_v1.status.json}`。
 
+27B 恢复后开展了两项零模型验证。四条归档 TRAIN 诊断流由真实 OpenCode 四路重放，比较原配置、每进程 8 GiB cgroup 上限、上限加 `--smol`，共 12 次回环请求。逐题请求、推理文本、可见回复、终止状态与计费用量相同，受限两组的最高进程组内存均约 481 MiB。本次回放未复现长时异常。正式计时接续外接只在失败时动作的观察器，原规则和请求保持一致。达到单进程 16 GiB 或宿主可用内存低于等于 36 GiB 时，观察器先暂停未完成块的发布，再由现有温控进程组回收。归档参数验证匹配两个实际偏移，前台终止测试保留中止且接受零行。正式续采已挂接到独立 TRAIN 配对和 27B 恢复事件，下一预约为 TAT-QA 偏移 64 开始的 64 题。见 GB10 benchmark `analysis/joint_pareto_k4_bounded_v3/official_actor_memory_observer_v1.py`，以及研究目录同名分析下的 `native_actor_memory_replay_v1_round5/RESULT.json` 和 `training/coordinate_operands_v1/continue_official_with_actor_guard_v1.status.json`。
+
 06:08，预填充入口因缺少 `GB10_THERMAL_GUARD_SCRIPT` 在首个请求之前退出。正式预约已从 FinQA 偏移 64 接续，图表导出已绑定实际新进程，单答等预算补采在预冷窗口内从 16 增至 20 条可用回执。已补齐热保护脚本路径，通过监督器子进程实际检查脚本和 hold 文件两项配置，并重新排入 FinQA 验收 128、TAT-QA 验收 64 后的安全交接。见 GB10 `training/coordinate_operands_v1/local_controls_with_bound_guard_status.json` 及 `analysis/joint_pareto_k4_bounded_v3/follow_coordinate_resume_v1.py`。
 
 12 月 6 日，FinQA 偏移 64 的 32 题完成前三组原始回执。紧凑级联本地正确 21 道，固定门控接管 5 道并净救回 1 道。按封存策略和同题请求复算，紧凑级联／CAR／作者 Cascade 的严格可执行正确数为 22／19／23，推理用量为 55,041／261,810／167,451 tokens。CAR 只计草稿时为 114,568 tokens。相对 CAR 与作者 Cascade 的配对准确率差分别为 +9.38 pp [−12.12, 31.25] 与 −3.13 pp [−19.44, 12.90]。作者 Cascade 的选答复算校验了原训练与校准输入、依赖及运行开始时的账本快照。以上为已完成三组的回执复算，整块还在收集其余基线。见 GB10 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_{cascade_readout,car_pair_readout,author_pair_exact}_v1.json`。
@@ -856,7 +858,7 @@ FinQA 的 5 道直跑成败变化题中，3 道在正常生成结束后出现可
 
 在四槽已验收的 FinQA96／TAT-QA64 上复放 640 次 CAR 首答、CAR 诊断和两种 BudgetVerify Low 的原始输出，共约 155 万计费输出 tokens。按现装 vLLM 的最长短语匹配实现，每次最多草拟 4 个 tokens，匹配窗口为 2–5。沿归档序列回放，加入可见提示时八组可少做 36.0%–39.4% 的理想解码迭代，仅用已输出前缀时为 33.4%–36.5%。回放未取得完整上游系统提示与 logits，数值不包含实际验证开销，也不代表墙时提速。另冻结两个官方 TRAIN 数据集各 4 个独立报告的 Low 和诊断原始提示，每配置 16 次请求，供空窗比较相同采样、四槽与原温控下的实测耗时、输出稳定性和内存。现役计时继续使用冻结服务配置。见 GB10 `analysis/joint_pareto_k4_bounded_v3/{native_ngram_trace_v1.{py,json},native_decode_train8_canary_plan.json}`。[vLLM 推测解码说明](https://docs.vllm.ai/en/stable/features/spec_decode/)
 
-原生解码配对可使用现有温控启动器的 `--native-decode-canary eager|ngram`，采集完成后由 `native_decode_canary.py --compare` 读两次结果。GB10 零调用预检核对了 16 个真实提示及 OpenCode 版本。合成回执检查了服务配置差异、请求配对及交付不全的报表行为。GPU 配对等待 OpenCode 内存保护验证后单独运行。 [配对入口](native_decode_canary.py)
+原生解码配对可使用现有温控启动器的 `--native-decode-canary eager|ngram`，采集完成后由 `native_decode_canary.py --compare` 读两次结果。GB10 零调用预检核对了 16 个真实提示及 OpenCode 版本。合成回执检查了服务配置差异、请求配对及交付不全的报表行为。两个解码臂都使用同样的单进程 8 GiB 上限，实际启动命令已通过 GB10 cgroup 核验，GPU 配对另在独立窗口执行。 [配对入口](native_decode_canary.py)
 
 12 月 6 日复查，正式四槽 v3 两库各验收 64 题，余 FinQA 1,083 题、TAT-QA 654 题，合计 55 块。按去重后历史验收块的最大占用 9.24 GiB 外推，剩余结果约需 509 GiB，实测可用 804 GiB。校内账本累计计提 95,805,821／10 亿 tokens，含 64 条用量未知的请求，余额 904,194,179。按现行每库两个已验收块的各自平均采集墙时外推，余下约需 18.9 天持续采集，其中组前温控等待约 7.1 天。估计另加预约间换模、停运和服务波动。预约成功后由冻结调度器自动推进，保护事件或验收失败会中止推进。四槽保留失败分片，每次预约验收和 27B 恢复后处理重复缓存。
 

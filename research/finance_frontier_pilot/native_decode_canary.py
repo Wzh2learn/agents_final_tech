@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import shlex
 from time import monotonic
 from urllib.request import urlopen
 
@@ -16,6 +17,7 @@ from table_scope_replay import public_contract
 
 
 ROLES = {'low': 'solve', 'car_probe': 'probe'}
+ACTOR_LIMIT_BYTES = 8 * 1024**3
 
 
 def read_json(path):
@@ -89,6 +91,18 @@ def outcome(task, name, reply, metric_dir):
     return record
 
 
+def contain_actor(actor):
+    wrapper = actor.root / 'run_bounded.sh'
+    scope = ('systemd-run --user --scope --quiet --slice=app.slice '
+             '--unit="jinrong-finance-decode-$$.scope" '
+             f'-p MemoryMax={ACTOR_LIMIT_BYTES} -p MemorySwapMax=0')
+    wrapper.write_text(f'#!/bin/sh\nexec {scope} -- {shlex.quote(str(actor.executable))} "$@"\n', encoding='utf-8')
+    wrapper.chmod(0o700)
+    runtime = f'/run/user/{os.getuid()}'
+    actor.executable = wrapper
+    actor.env.update(XDG_RUNTIME_DIR=runtime, DBUS_SESSION_BUS_ADDRESS=f'unix:path={runtime}/bus')
+
+
 def collect(args, plan, tasks, identity):
     hold = os.environ.get('GB10_THERMAL_HOLD_FILE')
     if not hold or os.path.lexists(hold):
@@ -97,7 +111,8 @@ def collect(args, plan, tasks, identity):
     engine = comparable_engine(read_json(args.serving_profile), args.arm, plan['candidate'])
     args.output.mkdir(mode=0o700)
     contract = args.output / 'protocol.json'
-    write_json(contract, {'arm': args.arm, 'engine': engine, 'plan_sha256': digest_file(args.plan), 'panel': identity})
+    write_json(contract, {'arm': args.arm, 'engine': engine, 'plan_sha256': digest_file(args.plan),
+                          'panel': identity, 'actor_memory_max_bytes': ACTOR_LIMIT_BYTES})
     binding = digest_file(contract)
     wait_service(args.base, profile['model'], 60)
     actors = [{name: OpenCode(args.output / 'actors' / str(slot) / role, args.opencode, args.base,
@@ -106,6 +121,7 @@ def collect(args, plan, tasks, identity):
     for slot in actors:
         for actor in slot.values():
             actor.initialize_session_store()
+            contain_actor(actor)
     metrics_url = args.base.removesuffix('/v1') + '/metrics'
     with urlopen(metrics_url, timeout=5) as response:
         (args.output / 'metrics_before.txt').write_bytes(response.read())
