@@ -631,6 +631,8 @@ GB10 现役出表监听覆盖下一批验收，后继监听已启动，在旧监
 
 06:08，预填充入口因缺少 `GB10_THERMAL_GUARD_SCRIPT` 在首个请求之前退出。正式预约已从 FinQA 偏移 64 接续，图表导出已绑定实际新进程，单答等预算补采在预冷窗口内从 16 增至 20 条可用回执。已补齐热保护脚本路径，通过监督器子进程实际检查脚本和 hold 文件两项配置，并重新排入 FinQA 验收 128、TAT-QA 验收 64 后的安全交接。见 GB10 `training/coordinate_operands_v1/local_controls_with_bound_guard_status.json` 及 `analysis/joint_pareto_k4_bounded_v3/follow_coordinate_resume_v1.py`。
 
+12 月 6 日，FinQA 偏移 64 的 32 题完成前三组原始回执。紧凑级联本地正确 21 道，固定门控接管 5 道并净救回 1 道。按封存策略和同题请求复算，紧凑级联／CAR／作者 Cascade 的严格可执行正确数为 22／19／23，推理用量为 55,041／261,810／167,451 tokens。CAR 只计草稿时为 114,568 tokens。相对 CAR 与作者 Cascade 的配对准确率差分别为 +9.38 pp [−12.12, 31.25] 与 −3.13 pp [−19.44, 12.90]。作者 Cascade 的选答复算校验了原训练与校准输入、依赖及运行开始时的账本快照。以上为已完成三组的回执复算，整块还在收集其余基线。见 GB10 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_{cascade_readout,car_pair_readout,author_pair_exact}_v1.json`。
+
 复核上述回执的教师调用计时，FinQA 上送 15/64 道，单次续做平均 78.23 秒，摊到总前缀为 18.33 秒每题。TAT-QA 上送 3/32 道，对应 5.17 秒每次、0.49 秒每题。Qwen4-35B-A3B 可作为本地接管候选，先固定 8B、候选、上送名单和执行评分，比较同题净救回、单题时间、每批实耗与成本。8B 和新模型共驻时核对内存与温控；若采用两阶段批处理，单列切模与等待，只用实测端到端时间评价部署。正式八臂对标沿用各法冻结权重。新模型部署由独立对话维护。[Qwen4 模型卡](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [单台 GB10 公开实测](https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark#nvfp4-on-vllm-mtp1)
 
 本地教师的小试已绑定 TRAIN 面板上的 36 道现行接管题（FinQA 14、TAT-QA 22）及其同提示 DeepSeek 原始回执。现行本地为 16/36，DeepSeek 接管后为 21/36（救回 9、错改 4），教师共用 75,001 tokens，逐请求 OpenCode 耗时中位数为 8.20 秒。直接重放入口保留原消息及采样参数，评分使用同一本地输出和执行合同，计时与旧教师的模型服务耗时配对。独立 Hard112 部分仅 11 道，其中 FinQA 2 道，本试用于决定是否扩大同题验证。入口已通过离线回执核验及模拟传输检查，新教师尚未调用。见 GB10 `analysis/train_full_teacher_v1/{local_takeover_train36_frozen_v1.json,replay_local_takeover_train36_v1.py}`。
