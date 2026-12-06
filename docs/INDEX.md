@@ -12,7 +12,7 @@
 |---|---|
 | 当前状态 | [`../memory/STATE.md`](../memory/STATE.md) |
 | Agent 架构与交接 | [Graph Loop、记忆与升级](17_Graph_Engineering_多层Loop设计.md)、[离线上下文包](../scripts/graph/context_packet.py)、[科研证据自动记录](../scripts/graph/research_auto_record.py)、[科研证据图检查](../scripts/graph/research_evidence_graph.py)、[离线研究工具检查](../scripts/graph/research_tool_runtime.py)、[A/C 派发器](governance/loop_ac_launcher_v1.md) |
-| 研究入口 | [研究导航](research/README.md) · [本轮专家复核入口](../research/finance_frontier_pilot/README.md#专家复核入口) |
+| 研究入口 | [研究导航](research/README.md) · [第二篇现役专家审阅](../research/finance_frontier_pilot/README.md#专家审阅入口) |
 | GB10研究服务内存保护 | [权重加载互斥及低内存守护](../scripts/graph/research_gpu_guard.py)；当前端口/换模规则见[CORE](../memory/CORE.md)。只管理本次持有的研究容器，状态不替代Goal授权。 |
 | GB10 温度监测 | [采样、冷却与研究进程热停](../scripts/graph/gb10_thermal_guard.py) · [实际温度和计时口径](../research/finance_frontier_pilot/README.md) |
 | 第二篇最小接续 | [短计划](../research/agent_frontier_portfolio_20261029/STAGE2_AGENT_RESEARCH_PLAN_20261102.md) · [机制知识](../research/agent_frontier_portfolio_20261029/results/CONTINUATION_PROGRAM.md#mechanism-knowledge) · [论文总表](../research/agent_frontier_portfolio_20261029/results/IJCNN_EXPERIMENT_TABLES.md)。 |

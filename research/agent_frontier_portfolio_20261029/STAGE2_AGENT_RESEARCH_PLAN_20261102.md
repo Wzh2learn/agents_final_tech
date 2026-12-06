@@ -5,7 +5,7 @@
 <a id="competitive-research-agenda"></a>
 ## 强对标后的研究议题｜外部专家讨论
 
-400 题探针选定[路线 A](../finance_frontier_pilot/README.md#路线裁决)，前期两库均通过[续做验收](../finance_frontier_pilot/README.md#续做强基线比较)。依据外审，当前主线转为 3,000 题执行对齐共享 LoRA、单次 vLLM 请求执行一致性及统一教师接管。[训练与校准位置](../finance_frontier_pilot/README.md#联合紧凑主力实验)
+**2026-12-06 暂停 Goal，先与专家讨论。** 当前材料见[专家审阅入口](../finance_frontier_pilot/README.md#专家审阅入口)及[紧凑程序论文稿](../finance_frontier_pilot/MANUSCRIPT.md)。400 题探针与历史固定策略见[旧路线和验收](../finance_frontier_pilot/README.md#续做强基线比较)。现役主线为 3,000 题执行对齐共享 LoRA、单次 vLLM 四采样及统一教师接管。[训练与校准位置](../finance_frontier_pilot/README.md#联合紧凑主力实验)
 
 先确认联合训练是否解决算式，再分开测本地投票增量与同成本接管净收益。实际 Prefill、API tokens 和端到端墙时分列，全部基线按已固定的两库协议比较。若 TAT-QA 算式仍弱，从独立 TRAIN 难例池验证强化或短规划。
 
