@@ -164,6 +164,10 @@ FinQA 剩余 23 条回执的补采监听已重新绑定现役 TRAIN194 交接。
 
 用已排期的坐标编码与解码器复算 TRAIN194 和 Hard112。TAT-QA 的参考程序至少含一处可无损转换的表格坐标，分别为 134/162、85/96。在原四个候选全错的 TAT-QA 题中，参考程序有至少两个不同坐标的分别为 26/38、3/7，原错误选答也分别有 32/38、7/7 道能编码出至少一处坐标。FinQA 参考程序含坐标的覆盖为 10/32、8/16。所有替换均核对终值不变。实际配对应看新生成的程序是否提升正确候选覆盖，以及坐标臂是否在正确程序中选对位置。这次复算没有新增推理。见 GB10 `analysis/semantic_grounded_operand_holdout_v1/coordinate_representation_replay_v1.{py,json}`。
 
+把已有的取数监督按真实坐标变化核对。384 题数字／坐标对照中，FinQA 有 80 题改写到坐标、52 题涉及多个位置，TAT-QA 为 214 和 181 题。另一套 174 组同表文异题对照保持算式结构与尺度，换用另一问的算式即使遍历合法尺度也不通过。89 组 FinQA 中有 16 组涉及同一行的明确期间切换；85 组 TAT-QA 中只有 1 组符合该条件，30 组涉及同一明确期间的跨行取数。跨行按表格位置计，无法仅凭行号判断指标或实体。两种监督分别支持表示比较和随题意重新绑定，后续归因沿用这一划分。见 GB10 `analysis/semantic_grounded_operand_holdout_v1/contrast_source_geometry_v1.{py,json}`。
+
+ENCORE 已把操作数提取与位置化公式用于金融推理。在提供金标证据的 TAT-QA 消融中，Arithmetic EM 从完整配置的 78.6% 降至去除操作数目标的 75.5% 或去除位置化公式的 77.3%。ARQA 的算术任务则给出可重算程序和逐操作数证据位置。当前坐标实验使用相同公开表文和匹配训练预算，单独比较把操作数写成可执行坐标的收益，待测指标为正确候选覆盖和最终严格可执行分。 [ENCORE Table 2](https://aclanthology.org/2024.acl-long.582.pdf#page=5) · [ARQA](https://aclanthology.org/2026.eacl-industry.63/)
+
 对 TAT-QA 官方 718 题的旧全量回执按同样的规则事后配对。同表文、结构、常量和尺度一致，且交换参考程序后两题在五种尺度下均错，得到 56 对（91 道不同题、42 个报告），其中 53 对至少改两处操作数。归档本地选答有 46 对两题均正确，四候选中两题均有正确程序的有 49 对。完整复用另一问的绑定并答对另一问的错候选为 0。固定双模型独对且本地四候选全错的 33 道中，有 5 道进入这类配对。该筛查界定严格配对训练的直接诊断范围，后续用冻结 TRAIN 面板检验其生成收益。见 GB10 `analysis/confidence_official_replay_v1/tatqa_natural_question_binding_coverage_v1.{py,json}`。
 
 从已锁定的 4,000 题 TRAIN 数据验证中间结果引用反例。保留算子、字面操作数和尺度，只把一个引用改为另一个已计算结果，得到了 FinQA 50 个、TAT-QA 158 个来源的可执行负例，换遍合法尺度均错。在独立 TRAIN194 中，原四候选全错的 10 道 FinQA 与 38 道 TAT-QA 里，仅 5 道 TAT-QA 有可替换的中间结果；枚举一处和两处引用替换均未带来超出尺度修复的新增正确候选。保留样本供后续复用，把当前 GPU 实验留给证据取数。见 GB10 `analysis/compare_sample_counts_v1/intermediate_result_binding_train_v1.{py,json}` 和同名前缀的 `_pairs.jsonl`。
