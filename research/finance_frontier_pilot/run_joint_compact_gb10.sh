@@ -19,6 +19,8 @@ operand_arm=
 operand_variant=
 prefill_request_control=0
 output_budget_control=0
+native_decode_arm=
+speculative_flags=()
 case ${1:-} in
     --hard-adapter)
         shift
@@ -81,6 +83,17 @@ case ${1:-} in
         fi
         output_budget_control=1
         ;;
+    --native-decode-canary)
+        native_decode_arm=${2:?eager or ngram}
+        [[ $# == 2 && ( $native_decode_arm == eager || $native_decode_arm == ngram ) ]]
+        [[ $panel == "$HOME/wzh/research_evidence/finance_frontier_benchmark_20261120_v2/panel/fit" ]]
+        if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} || -z ${GB10_THERMAL_HOLD_FILE:-} ||
+                -e ${GB10_THERMAL_HOLD_FILE:-} || -L ${GB10_THERMAL_HOLD_FILE:-} ]]; then
+            echo 'The native decode canary requires the existing thermal supervisor and a clear hold file.' >&2
+            exit 2
+        fi
+        shift 2
+        ;;
 esac
 restore_status="$train/restore_teacher/status"
 if [[ -n $plan_arm ]]; then
@@ -122,6 +135,14 @@ budget_control() {
 
 if ((output_budget_control)); then
     budget_control --validate-only
+fi
+if [[ -n $native_decode_arm ]]; then
+    native_decode_plan="$study/analysis/joint_pareto_k4_bounded_v3/native_decode_train8_canary_plan.json"
+    env -u BUPT_API_KEY "$python" -B "$driver/native_decode_canary.py" --plan "$native_decode_plan" --panel "$panel"
+    if [[ $native_decode_arm == ngram ]]; then
+        spec=$("$python" -B -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["candidate"]))' "$native_decode_plan")
+        speculative_flags=(--speculative-config "$spec")
+    fi
 fi
 
 joint_timing_batches() (
@@ -350,6 +371,13 @@ from scripts.graph.research_gpu_guard import stop_owned
 stop_owned(sys.argv[1], {'status': 'STOPPED_COMPACT'}, Path(sys.argv[2]), 5)
 PY
     fi
+    if [[ -n $native_decode_arm ]] && { [[ -e ${GB10_THERMAL_HOLD_FILE:-} ]] || ((rc == 130 || rc == 143)); }; then
+        if ! "$python" -B "$GB10_THERMAL_GUARD_SCRIPT" cooldown --seconds 900 --stable-seconds 180 \
+                --nvidia-smi-telemetry --log "$out/thermal_restore.jsonl"; then
+            printf 'thermal-hold\n' >"$out/restore.status"
+            exit 75
+        fi
+    fi
     flock -u 9
     exec 9>&-
     if [[ $(docker inspect --format '{{.State.Running}}' research-qwen27b-current 2>/dev/null) != true ]]; then
@@ -390,7 +418,7 @@ cid=$(docker run -d --name "$compact_name" --pull never --network host --ipc hos
     --dtype bfloat16 --gpu-memory-utilization 0.23 --kv-cache-memory 5368709120 --max-model-len 16384 \
     --max-num-seqs 12 --max-num-batched-tokens 12288 --enable-prefix-caching --enforce-eager --reasoning-parser qwen3 \
     --enable-lora --max-lora-rank 8 --lora-dtype bfloat16 --max-loras 1 --max-cpu-loras 1 \
-    --lora-modules '{"name":"oda-compact-joint","path":"/adapters/joint","base_model_name":"oda-fin-rl-8b"}')
+    --lora-modules '{"name":"oda-compact-joint","path":"/adapters/joint","base_model_name":"oda-fin-rl-8b"}' "${speculative_flags[@]}")
 printf '%s\n' "$cid" >"$out/container.id"
 (
     while sleep 5; do
@@ -445,6 +473,10 @@ elif ((prefill_request_control)); then
         --metric-dir "$metric" >"$out/eval.log" 2>&1
 elif ((output_budget_control)); then
     budget_control >"$out/eval.log" 2>&1
+elif [[ -n $native_decode_arm ]]; then
+    env -u BUPT_API_KEY "$python" -B -u "$driver/native_decode_canary.py" --plan "$native_decode_plan" \
+        --panel "$panel" --arm "$native_decode_arm" --base "$base" --serving-profile "$out/serving_profile.json" \
+        --metric-dir "$metric" --output "$out/measurements" >"$out/eval.log" 2>&1
 else
     if [[ $plan_arm == planned ]]; then set -- --planned "$@"; fi
     "$python" -B -u "$driver/compact_consensus.py" --panel "$panel" --output "$out/measurements" \
