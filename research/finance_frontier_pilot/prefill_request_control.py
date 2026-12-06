@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 from pathlib import Path
+from statistics import mean, median
 from time import perf_counter, sleep
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -149,6 +150,39 @@ def program_identity(packed, arm):
             'program_identity_rate': identical / comparable if comparable else None}
 
 
+def completion_signature(case):
+    choices = [choice for call in case['call_receipts'] for choice in call['response']['choices']]
+    if case['arm'] == 'packed':
+        choices.sort(key=lambda choice: choice['index'])
+    return [(choice['message'], choice['finish_reason']) for choice in choices]
+
+
+def paired_request_effects(packed, compared):
+    """Compare each question to its packed run and expose matched completion content."""
+    wall_saved, output_matched_wall_saved = [], []
+    prefill_saved = generate_difference = 0
+    for left, right in zip(packed, compared, strict=True):
+        if any(left[key] != right[key] for key in ('dataset', 'id', 'report', 'prompt_tokens_per_branch')):
+            raise ValueError('Request comparison must use identical question IDs and prompt lengths')
+        difference = right['route_wall_seconds'] - left['route_wall_seconds']
+        wall_saved.append(difference)
+        if (left['usage']['completion_tokens'] == right['usage']['completion_tokens']
+                and completion_signature(left) == completion_signature(right)):
+            output_matched_wall_saved.append(difference)
+        prefill_saved += (right['engine_work']['locally_computed_prefill_tokens'] -
+                          left['engine_work']['locally_computed_prefill_tokens'])
+        generate_difference += right['usage']['completion_tokens'] - left['usage']['completion_tokens']
+    return {
+        'prefill_tokens_saved_by_packed': prefill_saved,
+        'completion_tokens_saved_by_packed': generate_difference,
+        'mean_wall_seconds_saved_by_packed': mean(wall_saved),
+        'median_paired_wall_seconds_saved_by_packed': median(wall_saved),
+        'matching_completion_questions': len(output_matched_wall_saved),
+        'matching_completion_mean_wall_seconds_saved_by_packed': (
+            mean(output_matched_wall_saved) if output_matched_wall_saved else None),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--panel', required=True, type=Path)
@@ -230,6 +264,7 @@ def main():
                 'paired_vs_packed': {
                     'recovered': sum(after and not before for before, after in zip(packed_correct, correctness)),
                     'regressed': sum(before and not after for before, after in zip(packed_correct, correctness)),
+                    **paired_request_effects(arms['packed'], cases),
                     'comparable_program_pairs': comparable,
                     'identical_program_pairs': identical,
                     'program_identity_rate': identical / comparable if comparable else None,
