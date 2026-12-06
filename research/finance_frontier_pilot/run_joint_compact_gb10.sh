@@ -16,6 +16,7 @@ train="$original_train"
 plan_arm=
 semantic_arm=
 operand_arm=
+operand_variant=
 prefill_request_control=0
 output_budget_control=0
 case ${1:-} in
@@ -35,9 +36,19 @@ case ${1:-} in
         shift 2
         train="$study/training/semantic_pair_extension_v1/$semantic_arm/run"
         ;;
-    --natural-operand-adapter)
-        operand_arm=${2:?control or operand_contrast}
-        [[ $operand_arm == control || $operand_arm == operand_contrast ]]
+    --natural-operand-adapter|--crossed-operand-adapter)
+        operand_flag=$1
+        operand_arm=${2:?expected a natural-operand training arm}
+        operand_root="$study/training/semantic_natural_operand_contrast_run_v1"
+        if [[ $operand_flag == --crossed-operand-adapter ]]; then
+            [[ $operand_arm == control || $operand_arm == crossed_operand_spans ]]
+            operand_variant=crossed
+            train="$operand_root/crossed_joint_v1/$operand_arm"
+        else
+            [[ $operand_arm == control || $operand_arm == operand_contrast ]]
+            operand_variant=natural
+            train="$operand_root/$operand_arm/run"
+        fi
         [[ $panel == "$study/analysis/semantic_grounded_operand_holdout_v1/development_panel" ]]
         if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} || -z ${GB10_THERMAL_HOLD_FILE:-} ||
                 -e ${GB10_THERMAL_HOLD_FILE:-} || -L ${GB10_THERMAL_HOLD_FILE:-} ]]; then
@@ -45,7 +56,10 @@ case ${1:-} in
             exit 2
         fi
         shift 2
-        train="$study/training/semantic_natural_operand_contrast_run_v1/$operand_arm/run"
+        if [[ $operand_variant == crossed ]]; then
+            [[ $# == 0 ]]
+            set -- --n 4 --workers 4 --seed 20261127 --max-tokens 80 --temperature 0.6
+        fi
         ;;
     --prefill-request-control)
         shift
@@ -190,7 +204,7 @@ for ((attempt=0; attempt<15; attempt++)); do
 done
 grep -Fxq 0 "$study/training/supervisor/exit"
 grep -Fxq ready "$restore_status"
-adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$semantic_arm" "$operand_arm" "$panel" <<'PY'
+adapter=$("$python" -B - "$original_train" "$train" "$model" "$plan_arm" "$semantic_arm" "$operand_arm" "$panel" "$operand_variant" <<'PY'
 from pathlib import Path
 import json
 import sys
@@ -200,6 +214,7 @@ from compact_consensus import OPERAND_PLAN_INSTRUCTION
 original, train, model = map(Path, sys.argv[1:4])
 plan_arm, semantic_arm, operand_arm = sys.argv[4:7]
 panel = Path(sys.argv[7])
+operand_variant = sys.argv[8]
 
 
 def adapter_from_receipt(directory, status, examples):
@@ -234,13 +249,25 @@ if train != original:
         panel_plan = json.loads(panel_path.read_text())
         panel_files = panel_plan['panel_sha256']
         result = json.loads((train / 'RESULT.json').read_text())
+        crossed = operand_variant == 'crossed'
+        expected_schema, examples, updates = (
+            ('finance-crossed-joint-operands-warm-v1', 254, 64) if crossed
+            else ('finance-natural-operand-thermal-warm-v1', 348, 87)
+        )
+        if crossed:
+            cross_data = experiment / 'crossed_joint_operands_v1.jsonl'
+            cross_manifest = json.loads(cross_data.with_suffix('.json').read_text())
+            if (cross_manifest['groups'] * 2 != examples or cross_manifest['raw_sequences'] != examples * 2
+                    or continuation['cross_input_sha256'] != cross_manifest['encoded_sha256']
+                    or digest_file(cross_data) != cross_manifest['encoded_sha256']):
+                raise ValueError('Crossed operand training data differs from the completed receipt')
         if (warm_plan['arm'] != 'control' or warm_plan['warm_adapter'] != original_artifacts
                 or warm_plan['model_files'] != plan['model_files']
                 or encoding['schema'] != 'finance-natural-operand-same-prefix-contrast-v1'
                 or encoding['model_files'] != plan['model_files']
-                or continuation['schema'] != 'finance-natural-operand-thermal-warm-v1'
+                or continuation['schema'] != expected_schema
                 or continuation['arm'] != operand_arm or continuation['planned'] is not False
-                or continuation['contrast_weight'] != (0.2 if operand_arm == 'operand_contrast' else 0.0)
+                or continuation['contrast_weight'] != (0.0 if operand_arm == 'control' else 0.2)
                 or Path(continuation['warm_adapter_path']).resolve() != warm_adapter.resolve()
                 or continuation['warm_adapter'] != warm_artifacts
                 or continuation['encoding_protocol_sha256'] != digest_file(encoding_path)
@@ -248,9 +275,9 @@ if train != original:
                 or panel_plan['schema'] != 'finance-natural-operand-pairs-development-v1'
                 or set(panel_files) != {'public.jsonl', 'references.jsonl'}
                 or any(digest_file(panel / name) != digest for name, digest in panel_files.items())
-                or continuation['examples'] != 348 or continuation['optimizer_updates'] != 87
+                or continuation['examples'] != examples or continuation['optimizer_updates'] != updates
                 or result['arm'] != operand_arm or result['planned'] is not False
-                or result['optimizer_updates'] != 87):
+                or result['optimizer_updates'] != updates):
             raise ValueError('Natural operand continuation differs from the frozen development protocol')
     elif continuation['warm_adapter'] != original_artifacts or continuation['model_files'] != plan['model_files']:
         raise ValueError('Continuation must inherit the exact joint adapter and pinned ODA base')
@@ -273,7 +300,8 @@ if train != original:
             raise ValueError('Semantic pair arm, prompt format or matched training schedule differs')
         status = 'TRAINED_ODA_JOINT_COMPACT_SEMANTIC_PAIR'
     elif operand_arm:
-        status = 'TRAINED_ODA_JOINT_COMPACT_NATURAL_OPERAND'
+        status = ('TRAINED_ODA_CROSSED_JOINT_OPERANDS' if operand_variant == 'crossed'
+                  else 'TRAINED_ODA_JOINT_COMPACT_NATURAL_OPERAND')
     else:
         if continuation['schema'] != 'oda-joint-compact-hard-v1':
             raise ValueError('Expected hard-example continuation')
