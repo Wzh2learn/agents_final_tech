@@ -17,6 +17,7 @@ plan_arm=
 semantic_arm=
 operand_arm=
 prefill_request_control=0
+output_budget_control=0
 case ${1:-} in
     --hard-adapter)
         shift
@@ -56,6 +57,16 @@ case ${1:-} in
         fi
         prefill_request_control=1
         ;;
+    --output-budget-control)
+        shift
+        [[ $# == 0 && $panel == "$study/analysis/joint_native_delivery_long_v1/matched_budget_panel_v1" ]]
+        if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} || -z ${GB10_THERMAL_HOLD_FILE:-} ||
+                -e ${GB10_THERMAL_HOLD_FILE:-} || -L ${GB10_THERMAL_HOLD_FILE:-} ]]; then
+            echo 'The output budget control requires the existing thermal supervisor and a clear hold file.' >&2
+            exit 2
+        fi
+        output_budget_control=1
+        ;;
 esac
 restore_status="$train/restore_teacher/status"
 if [[ -n $plan_arm ]]; then
@@ -88,6 +99,16 @@ image=sha256:734134467dc5b567845fdfc1cbe5b16e9761e3b6a059b35dc8de6d8147ac997f
 alias=oda-compact-joint
 base=http://127.0.0.1:18157/v1
 export PYTHONPATH="$driver:$repo:$repo/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+
+budget_control() {
+    env -u BUPT_API_KEY "$python" -B -u "$driver/compact_budget_control.py" \
+        --panel "$panel" --output "$out/measurements" --base "$base" \
+        --serving-profile "$out/serving_profile.json" --metric-dir "$metric" "$@"
+}
+
+if ((output_budget_control)); then
+    budget_control --validate-only
+fi
 
 joint_timing_batches() (
     local mode=$1
@@ -394,6 +415,8 @@ elif ((prefill_request_control)); then
     "$python" -B -u "$driver/prefill_request_control.py" --panel "$panel" --output "$out/measurements" \
         --base "$base" --model "$alias" --serving-profile "$out/serving_profile.json" \
         --metric-dir "$metric" >"$out/eval.log" 2>&1
+elif ((output_budget_control)); then
+    budget_control >"$out/eval.log" 2>&1
 else
     if [[ $plan_arm == planned ]]; then set -- --planned "$@"; fi
     "$python" -B -u "$driver/compact_consensus.py" --panel "$panel" --output "$out/measurements" \
