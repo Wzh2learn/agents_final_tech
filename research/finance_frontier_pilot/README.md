@@ -667,6 +667,8 @@ GB10 现役出表监听覆盖下一批验收，后继监听已启动，在旧监
 
 同一新分片的 Qwen→DeepSeek 32 道回执收齐，含 6 次回退，38 次请求均 HTTP 200。分片内紧凑级联对固定双模型为 22 对 23 道、55,041 对 119,542 tokens。合并两份正式验收分片后，96 道同题为 72 对 64 道（R14/H6），179,355 对 351,997 tokens（少 49.0%）。82 个报告簇的配对区间为 +8.33 pp [−1.04, +17.71]。新分片已进入 DeepSeek→Qwen，八臂墙时仍以整块验收为准。见 GB10 `analysis/joint_pareto_k4_bounded_v3/finqa_96_compact_vs_qwen-first_pool_v1.{py,json}`。
 
+DeepSeek→Qwen 同一 96 题也已收齐，全部 103 次请求均 HTTP 200。该顺序答对 67 道、用 211,077 tokens，紧凑级联答对 72 道、少用 15.0% tokens，正确率差 +5.21 pp [−4.08, +14.43]。对比两种固定顺序，Qwen→DeepSeek 多用的 140,920 tokens 中，130,632 来自首答阶段、10,288 来自回退阶段。首答推理段用量分别为 169,303 和 54,461 tokens，来自逐次 provider 用量字段。该分解衡量部署用量，最新分片墙时仍待八臂验收。见 GB10 `analysis/joint_pareto_k4_bounded_v3/{finqa_96_compact_vs_ds-first_pool_v1.json,finqa_96_fixed_order_stage_cost_v1.py,finqa_96_fixed_order_stage_cost_v1.json}`。
+
 固定四槽 v3 中 DeepSeek 直跑的原始回复，只移除显式 DSL 解析后的编译修复。FinQA 已验收 64 道在两种设置下均答对 46 道。纳入新分片已完成的 32 道直跑，两者均答对 67/96，编译多执行 1 道。TAT-QA 已验收 64 道由 33→34，唯一救回来自表面格式，26 道 HTTP 502 在两臂均记为失败。去除传输失败后仍为 33→34/38。现役提示已经要求紧凑程序和显式尺度，这个复算估计该提示下的编译增量。旧全量记录的提示及编译路径另列。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/direct_deepseek_compiler_matched_v3.json`。
 
 同一分片作者 Cascade 的 26 次校内 Qwen 均完成。网关请求中位耗时 12.62 秒，网关结算至 OpenCode `step_finish` 中位 65.12 秒，其中 18 次超过 60 秒。`step_finish` 至写出调用回执的中位数为 0.51 秒。已排队的独立八题对照检验让该收尾阶段退出上游串行段的实际收益，现役分片沿用冻结调度。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_author_cloud_stage_v1.json`。
