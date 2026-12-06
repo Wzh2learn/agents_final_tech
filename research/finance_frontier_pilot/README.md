@@ -168,6 +168,8 @@ FinQA 同提示教师补采已有 26／30 条可用回执。旧监听器覆盖�
 
 复算 174 组官方 TRAIN 同表对照，逐条核对训练编码位置，保持算子、依赖与尺度，枚举两问之间所有待换操作数的子集。308 个 FinQA 单处替换全部可执行且换遍合法尺度仍错，386 个 TAT-QA 单处替换中 384 个同样失败，另 2 个换错分母后仍通过原尺度评分。以另一问的整组数值为起点，FinQA 有 92/178 个方向、TAT-QA 有 162/170 个方向需至少恢复两处才通过。该结果来自人为交换的训练反例，用于解释配对指标。开发评测继续看两问能否都生成正确候选，冻结训练载体继续保留两个取数不同、得分等价的样本。见 GB10 `analysis/semantic_grounded_operand_holdout_v1/train_slot_factorial_v1.{py,json}`。
 
+对同一批训练来源另生成完整程序交叉对照。FinQA 46 组、TAT-QA 81 组满足双向约束，互换整套操作数后，任一题都需换回至少两个槽位才可能在合法尺度下通过。按「问题 A 或 B × 程序 A 或 B」编码 508 条原生序列，每条单独标记全部变化操作数的 token 位置。可按每道题分别比较正负程序在真实前缀下的操作数序列似然。该批样本已经重新执行并核对开发、校准和困难评测来源隔离，暂无训练分数。见 GB10 `training/semantic_natural_operand_contrast_run_v1/{prepare_four_way_v1.py,crossed_joint_operands_v1.json,crossed_joint_operands_v1.jsonl}`。
+
 用已排期的坐标编码与解码器复算 TRAIN194 和 Hard112。TAT-QA 的参考程序至少含一处可无损转换的表格坐标，分别为 134/162、85/96。在原四个候选全错的 TAT-QA 题中，参考程序有至少两个不同坐标的分别为 26/38、3/7，原错误选答也分别有 32/38、7/7 道能编码出至少一处坐标。FinQA 参考程序含坐标的覆盖为 10/32、8/16。所有替换均核对终值不变。实际配对应看新生成的程序是否提升正确候选覆盖，以及坐标臂是否在正确程序中选对位置。这次复算没有新增推理。见 GB10 `analysis/semantic_grounded_operand_holdout_v1/coordinate_representation_replay_v1.{py,json}`。
 
 把已有的取数监督按真实坐标变化核对。384 题数字／坐标对照中，FinQA 有 80 题改写到坐标、52 题涉及多个位置，TAT-QA 为 214 和 181 题。另一套 174 组同表文异题对照保持算式结构与尺度，换用另一问的算式即使遍历合法尺度也不通过。89 组 FinQA 中有 16 组涉及同一行的明确期间切换；85 组 TAT-QA 中只有 1 组符合该条件，30 组涉及同一明确期间的跨行取数。跨行按表格位置计，无法仅凭行号判断指标或实体。两种监督分别支持表示比较和随题意重新绑定，后续归因沿用这一划分。见 GB10 `analysis/semantic_grounded_operand_holdout_v1/contrast_source_geometry_v1.{py,json}`。
