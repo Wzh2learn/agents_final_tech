@@ -114,3 +114,21 @@ research/codeupdatearena_adapter_v1/evidence/v2_revalidation/
 # Phase B rebuildable training runtimes. Receipts and manifests stay tracked;
 # adapter tensors/tokenizers and replayable training rows remain on GB10.
 research/feedback_learning_phase_b_20261026_v1/b2/run/training/
+
+# Local review exports and model weights
+/output/share/
+/output/pdf/*
+!/output/pdf/advisor_brief_20261102.pdf
+/models/**/*.safetensors
+/models/**/*.gguf
+/research_evidence/
+
+# Legacy Paper E render images, reproducible from the preserved PDF
+/research/word_scoring_new_family_20261027_v1/paper_e_word/rendered_v[234]/page-*.png
+/research/word_scoring_new_family_20261027_v1/paper_e_word/rendered_final/page-*.png
+/research/word_scoring_new_family_20261027_v1/paper_e_word/submission_render/p-*.png
+
+# Historical requests and wire responses. Keep call receipts and fixtures.
+/research/publication_thesis_goals_v1/revision_v[45]/*/raw/**/request.bin
+/research/publication_thesis_goals_v1/revision_v[45]/*/raw/**/response.bin
+/research/publication_thesis_goals_v1/revision_v[45]/*/raw/**/request.json
