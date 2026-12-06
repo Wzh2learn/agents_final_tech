@@ -142,6 +142,8 @@ FinQA 同提示教师补采已有 26／30 条可用回执。旧监听器覆盖�
 
 按每个候选最低 token 对数概率的指数加权，把同一执行结果的票权相加。与现有 max-min 重排相比，原适配器的 TRAIN 校准 128 题为 94 对 94，独立 112 题为 94 对 96。普通续训适配器的校准 128 题为 98 对 99，独立 194 题为 134 对 136，两道错改均在 TAT-QA 困难组。复算逐候选复现原评分，零新增调用。沿用 max-min。见 GB10 `analysis/compare_sample_counts_v1/confidence_weighted_vote_train.{py,json}`。
 
+用各自适配器的 TRAIN128 无标签候选校准程序长度，再复算上述两个来源隔离的留出面板。仅去结束 token、仅读程序和尺度、以及按长度修正最低分的极值近似，均与原选答得分相同（96/112、136/194）。按相近长度计算经验百分位得到 95/112（R0/H1）和 138/194（R2/H0，两道均为 TAT-QA）。原选答落败且有正确备选时，第二面板的正确候选比错误首选更长、更短、等长分别有 3、3、5 个。两个面板都逐候选复现原评分，未新增推理。长度校准收益随面板变化，正式配置沿用原选答。见 GB10 `analysis/compare_sample_counts_v1/min_confidence_length_control_v1.{py,json}`。
+
 冻结普通续训适配器和四采样选答，独立 TRAIN112 各以 0.60 和 0.30 实测 112 次本地请求。降至 0.30 时，FinQA／TAT-QA 正确数分别持平于 11/16、86/96（R0/H0）。正确候选覆盖从 12→11、89→87，四个候选一致且都错从 3→4、6→8。两档物理预填充均为 108,800 tokens，逻辑总用量为 118,644／118,464 tokens，校内调用为零。沿用 0.60。回执位于 `serving/compact_lower_temperature_train_pair_v1/`，判分复算见 GB10 `analysis/compare_sample_counts_v1/lower_temperature_train_pair_report.json` 和分支 `research/finance-fixed-update-serving`（`a82b2d5f`）。
 
 保持四个候选，从上述两档各取两个，复放 36 种固定索引组合。FinQA／TAT-QA 的平均正确候选覆盖为 11.50/16、87.56/96，均低于原档的 12、89。原档九道四次一致的错题在另一档也没有正确候选。停止混温扩展，优先验证能带来新算式的生成改动。零新增推理，见 GB10 `analysis/compare_sample_counts_v1/mixed_temperature_train112.json`。
