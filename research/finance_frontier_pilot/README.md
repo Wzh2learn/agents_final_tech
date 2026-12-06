@@ -182,6 +182,8 @@ FinQA 同提示教师补采已有 26／30 条可用回执。旧监听器覆盖�
 
 坐标对照的机制复算固定参考算式的有效依赖图，分别统计正确值、正确坐标以及四个候选中是否存在取数完全匹配的程序。两个获选程序都与参考图一致时才累计逐槽差，原生严格得分仍按完整面板计算。TRAIN194 的 144 道可定位参考题已通过坐标编码与回译核验。验收将输出严格得分、候选覆盖、取数核验，以及前两项按报告配对重采样的点态 95% 区间。旧回执预检逐题复现原结果，恢复与退化数和区间输入一致。已模拟取数核验报错，验收仍保留原生严格得分并显式记录附加检查的错误。见 GB10 `training/coordinate_operands_v1/{readout_v1.py,binding_readout_v1.py,report_cluster_archive_preflight_v1.json}`。
 
+同一 TRAIN194 上预检单格数值干预。保留题干、单位、坐标、算式结构与尺度，只改变一个唯一定位的表格数值，重执行参考算式并确认新旧结果在对方评分参考下均不通过。按显式行列合计线索筛选后，TAT-QA 有 58 道来自 58 份报告、FinQA 有 3 道来自 3 份报告，待逐例检查其余财务关联。可在坐标与数字两个匹配模型上各自重新生成原表和改表的答案，检验两端是否都答对及是否保住引用。这个开发探针沿用同表反事实评测思路，仅完成 CPU 预检。见 GB10 `training/coordinate_operands_v1/single_cell_intervention_eligibility_v1.{py,json}`。[ContraTable §3](https://arxiv.org/abs/2606.23667)
+
 ENCORE 已把操作数提取与位置化公式用于金融推理。在提供金标证据的 TAT-QA 消融中，Arithmetic EM 从完整配置的 78.6% 降至去除操作数目标的 75.5% 或去除位置化公式的 77.3%。ARQA 的算术任务则给出可重算程序和逐操作数证据位置。当前坐标实验使用相同公开表文和匹配训练预算，单独比较把操作数写成可执行坐标的收益，待测指标为正确候选覆盖和最终严格可执行分。 [ENCORE Table 2](https://aclanthology.org/2024.acl-long.582.pdf#page=5) · [ARQA](https://aclanthology.org/2026.eacl-industry.63/)
 
 对 TAT-QA 官方 718 题的旧全量回执按同样的规则事后配对。同表文、结构、常量和尺度一致，且交换参考程序后两题在五种尺度下均错，得到 56 对（91 道不同题、42 个报告），其中 53 对至少改两处操作数。归档本地选答有 46 对两题均正确，四候选中两题均有正确程序的有 49 对。完整复用另一问的绑定并答对另一问的错候选为 0。固定双模型独对且本地四候选全错的 33 道中，有 5 道进入这类配对。该筛查界定严格配对训练的直接诊断范围，后续用冻结 TRAIN 面板检验其生成收益。见 GB10 `analysis/confidence_official_replay_v1/tatqa_natural_question_binding_coverage_v1.{py,json}`。
@@ -632,6 +634,8 @@ GB10 现役出表监听覆盖下一批验收，后继监听已启动，在旧监
 06:08，预填充入口因缺少 `GB10_THERMAL_GUARD_SCRIPT` 在首个请求之前退出。正式预约已从 FinQA 偏移 64 接续，图表导出已绑定实际新进程，单答等预算补采在预冷窗口内从 16 增至 20 条可用回执。已补齐热保护脚本路径，通过监督器子进程实际检查脚本和 hold 文件两项配置，并重新排入 FinQA 验收 128、TAT-QA 验收 64 后的安全交接。见 GB10 `training/coordinate_operands_v1/local_controls_with_bound_guard_status.json` 及 `analysis/joint_pareto_k4_bounded_v3/follow_coordinate_resume_v1.py`。
 
 12 月 6 日，FinQA 偏移 64 的 32 题完成前三组原始回执。紧凑级联本地正确 21 道，固定门控接管 5 道并净救回 1 道。按封存策略和同题请求复算，紧凑级联／CAR／作者 Cascade 的严格可执行正确数为 22／19／23，推理用量为 55,041／261,810／167,451 tokens。CAR 只计草稿时为 114,568 tokens。相对 CAR 与作者 Cascade 的配对准确率差分别为 +9.38 pp [−12.12, 31.25] 与 −3.13 pp [−19.44, 12.90]。作者 Cascade 的选答复算校验了原训练与校准输入、依赖及运行开始时的账本快照。以上为已完成三组的回执复算，整块还在收集其余基线。见 GB10 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_{cascade_readout,car_pair_readout,author_pair_exact}_v1.json`。
+
+同一分片的 BudgetVerify GBM 32 道回执已齐。根据冻结的拟合、校准和选答规则逐题复算，GBM 32 道均选 Low，严格可执行答对 17 道，用量 122,072 tokens。紧凑级联 22 道、55,041 tokens，逐题胜 7、负 2，报告簇配对差为 +15.63 pp [−6.06, 36.36]，用量少 54.9%。复算器先在已验收的首块逐题复现原评分和用量。这一分片的八臂验收和同条件墙时仍在采集。见 GB10 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_gbm_pair_readout_v1.json`。
 
 复核上述回执的教师调用计时，FinQA 上送 15/64 道，单次续做平均 78.23 秒，摊到总前缀为 18.33 秒每题。TAT-QA 上送 3/32 道，对应 5.17 秒每次、0.49 秒每题。Qwen4-35B-A3B 可作为本地接管候选，先固定 8B、候选、上送名单和执行评分，比较同题净救回、单题时间、每批实耗与成本。8B 和新模型共驻时核对内存与温控；若采用两阶段批处理，单列切模与等待，只用实测端到端时间评价部署。正式八臂对标沿用各法冻结权重。新模型部署由独立对话维护。[Qwen4 模型卡](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [单台 GB10 公开实测](https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark#nvfp4-on-vllm-mtp1)
 
