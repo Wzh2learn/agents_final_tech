@@ -629,6 +629,8 @@ TRAIN240 收齐 49 份可复用回执和 191 份新增回执（263,641 tokens）
 
 GB10 现役出表监听覆盖下一批验收，后继监听已启动，在旧监听退出后接到本地试验交接后的正式预约。两库任一正式分片验收就导出前沿、同预算 Risk、服务失败敏感性和三轴同时区间，已出表的题数不重复生成。用已验收的 FinQA／TAT-QA 各 64 题重跑验证了完整产物，导出不调用模型。等待与出表状态见现役研究目录 `analysis/joint_pareto_k4_bounded_v3/follow_bound_controls_export_v1.log`。
 
+按现役官方题序核对尾批，FinQA 最后一批 27 题，TAT-QA 为 14 题。采集器先发布题数，再写全量回执。后继监听现已等到全量回执落盘且与计划指纹、题数一致，再导出最终前沿、Risk、失败敏感性和三轴区间。模拟验证了两个尾批的分组和回执到达顺序，只重接了出表监听，现役采集持续运行。见 GB10 `analysis/joint_pareto_k4_bounded_v3/export_tatqa_accepted_milestones_v1.py`。
+
 12 月 6 日 02:58，TAT-QA 第二块验收。TAT-QA 64 题上，紧凑级联、Qwen→DeepSeek 和 DeepSeek→Qwen 分别为 56、57 和 58 道，三条路径均有完整计费。紧凑级联比 DeepSeek→Qwen 少用 29.1% tokens。八臂共同计费的 37 题上，三者均为 34 道。重新按七条基线与两库三类指标计算同时区间，TAT-QA 没有三项下界同时大于零的比较，墙时仅有两个独立计时块。复用同提示教师回执，统一门控与 Risk 在 68,994-token 上限下均为 56/64，分别实耗 67,767 和 68,994 tokens。见 GB10 `analysis/joint_pareto_k4_bounded_v3/accepted_finqa64_tatqa64_drained_groups_event/` 的三轴表、`paired_three_axis_family.json`、`risk.json` 和 `delivery_bounds.json`。
 
 对已验收的两库各 64 题，另按紧凑级联与每条基线各自的共同计费交集复算。缺账均可追溯到第二块的 HTTP 502。FinQA 仅作者级联缺 4 题，其他配对可用全部 64 题，CAR 与两种 BudgetVerify 的三轴同时区间均在零以上。TAT-QA 的 DeepSeek 直跑和作者级联分别有 38、54 道配对齐全，其他配对均为 64。作者级联配对正确数为紧凑 47 对 48，固定 Qwen→DeepSeek 和 DeepSeek→Qwen 分别为 56 对 57、56 对 58。TAT-QA 的三轴同时区间结论不变。各配对分母不同，跨基线前沿继续使用八臂共同计费集，当前墙时仅覆盖两块。见 GB10 benchmark 目录 `analysis/joint_pareto_k4_bounded_v3/pair_specific_metering_sensitivity_v1.{py,json}`。
