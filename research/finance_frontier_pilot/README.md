@@ -641,6 +641,8 @@ GB10 现役出表监听覆盖下一批验收，后继监听已启动，在旧监
 
 同一分片作者 Cascade 的 26 次校内 Qwen 均完成。网关请求中位耗时 12.62 秒，网关结算至 OpenCode `step_finish` 中位 65.12 秒，其中 18 次超过 60 秒。`step_finish` 至写出调用回执的中位数为 0.51 秒。已排队的独立八题对照检验让该收尾阶段退出上游串行段的实际收益，现役分片沿用冻结调度。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_author_cloud_stage_v1.json`。
 
+用同一 OpenCode 二进制在回环地址重放原延迟 130.55、134.04 秒的两条 Qwen SSE。两条流分别含 3,643、1,035 个事件，逐条比较一次性发送与每事件间隔 1 ms。四次复放均逐字段复现正文、停止原因和用量，流结束到 `step_finish` 最长 0.21 秒，进程返回最长 0.35 秒。回复字节和本次分帧方式不足以复现长尾。回环保留相同字节，未保留校内链路、原始帧间隔与并发负载。零外部模型调用。见 benchmark 证据目录 `analysis/joint_pareto_k4_bounded_v3/finqa_offset64_qwen_sse_replay_v1.json`。
+
 复核上述回执的教师调用计时，FinQA 上送 15/64 道，单次续做平均 78.23 秒，摊到总前缀为 18.33 秒每题。TAT-QA 上送 3/32 道，对应 5.17 秒每次、0.49 秒每题。Qwen4-35B-A3B 可作为本地接管候选，先固定 8B、候选、上送名单和执行评分，比较同题净救回、单题时间、每批实耗与成本。8B 和新模型共驻时核对内存与温控；若采用两阶段批处理，单列切模与等待，只用实测端到端时间评价部署。正式八臂对标沿用各法冻结权重。新模型部署由独立对话维护。[Qwen4 模型卡](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [单台 GB10 公开实测](https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark#nvfp4-on-vllm-mtp1)
 
 本地教师的小试已绑定 TRAIN 面板上的 36 道现行接管题（FinQA 14、TAT-QA 22）及其同提示 DeepSeek 原始回执。现行本地为 16/36，DeepSeek 接管后为 21/36（救回 9、错改 4），教师共用 75,001 tokens，逐请求 OpenCode 耗时中位数为 8.20 秒。直接重放入口保留原消息及采样参数，评分使用同一本地输出和执行合同，计时与旧教师的模型服务耗时配对。独立 Hard112 部分仅 11 道，其中 FinQA 2 道，本试用于决定是否扩大同题验证。入口已通过离线回执核验及模拟传输检查，新教师尚未调用。见 GB10 `analysis/train_full_teacher_v1/{local_takeover_train36_frozen_v1.json,replay_local_takeover_train36_v1.py}`。
