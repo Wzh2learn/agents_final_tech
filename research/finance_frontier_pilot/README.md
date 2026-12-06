@@ -176,6 +176,8 @@ FinQA 同提示教师补采已有 26／30 条可用回执。旧监听器覆盖�
 
 对增补目标按数据集及此前是否已有坐标分层，固定哈希抽取 24 道 TRAIN 题、30 个新增槽位。两名 Agent 分别在各自数据集上仅凭公开题面盲选坐标。21 个槽位与候选一致，3 个依然无法消歧，6 个出现期间或指标范围冲突。逐例复核确认，等值的北美小计可能代替美国行，同值的费用明细可能代替题目指定的总计。这说明执行值一致只能验证数值代换，无法验证归因。这批增补保留为候选，优先完成原定唯一绑定对照。见 GB10 `training/coordinate_operands_v1/training_evidence_coordinate_review_v1_{blind,labels,result}.json`。
 
+要求同值候选中只有被选行的指标词全部出现在题干，整题所有新增槽位都通过才保留。此筛选保留 203 道 TRAIN 题、253 个槽位，前一轮抽样的六处错标均被拒绝。另抽 12 道题盲审 15 个槽位，13 个一致、1 个歧义、1 个在多级列头下错取了年份。用公开列头的明确年份再筛除该冲突后保留 202 道题、252 个槽位。此修正来自新错例，留待新样本验证。正式对照沿用冻结设置，两步筛选只执行 CPU 计算，盲审由协作 Agent 完成。见 GB10 `training/coordinate_operands_v1/training_evidence_coordinate_row_support_v1_{screen,held_result,refined}.json`。
+
 坐标对照的机制复算固定参考算式的有效依赖图，分别统计正确值、正确坐标以及候选四选中是否存在取数完全匹配的程序。两个获选程序都与参考图一致时才累计逐槽差，原生严格得分仍按完整面板计算。TRAIN194 的 144 道可定位参考题已通过坐标编码与回译核验，解析器也在两组旧原生回执上复现严格得分。待数字／坐标新回执齐全后单独复算。见 GB10 `training/coordinate_operands_v1/{binding_readout_v1.py,binding_readout_archive_preflight_v1.json}`。
 
 ENCORE 已把操作数提取与位置化公式用于金融推理。在提供金标证据的 TAT-QA 消融中，Arithmetic EM 从完整配置的 78.6% 降至去除操作数目标的 75.5% 或去除位置化公式的 77.3%。ARQA 的算术任务则给出可重算程序和逐操作数证据位置。当前坐标实验使用相同公开表文和匹配训练预算，单独比较把操作数写成可执行坐标的收益，待测指标为正确候选覆盖和最终严格可执行分。 [ENCORE Table 2](https://aclanthology.org/2024.acl-long.582.pdf#page=5) · [ARQA](https://aclanthology.org/2026.eacl-industry.63/)
