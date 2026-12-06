@@ -18,7 +18,7 @@ from compact_frontier import (SCHEMA, SELECTED_SCHEMA, TEACHER, local_cases, ris
                               selected_teacher, teacher_item)
 from live_policy_timing import OFFICIAL_COUNTS, paired_online_wall, stratified_cases, validate_official_panel
 from run_pilot import local_endpoint
-from scoring import _metric_type, parse_dsl, public_execution
+from scoring import SCALE_FACTORS, _metric_type, parse_dsl, public_execution
 import school_benchmark as school
 from table_scope_replay import representation
 
@@ -93,8 +93,10 @@ def local_selection(row, case):
 def teacher_selection(row, receipt):
     reply = deliver(receipt) if receipt['finish'] == ['stop'] else ''
     projection, submission, stage, _ = representation(
-        row, reply, stopped=bool(reply),
+        row, reply, stopped=bool(reply), allow_legacy_finqa_scale=False,
     )
+    if submission['scale'] not in SCALE_FACTORS:
+        return {'submission': {**submission, 'program': None}, 'decision': 'invalid_scale'}, projection, False
     execution = public_execution(projection, submission)
     return {'submission': submission, 'decision': stage}, projection, execution['status'] == 'executed'
 
