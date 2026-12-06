@@ -349,6 +349,8 @@ Novikova 等在 FinQA 与 TAT-QA TRAIN 上复查全票一致、却与参考不�
 
 按现行置信度重排，TAT-QA 困难集上普通臂与规划臂为 51、54/98（R6/H3）。规划臂 66 道一致答案中有 65 道的最低 token 概率落在规划行。排除该前缀，只用最终程序和尺度计算置信度，规划臂达到 56/98（相对普通臂 R7/H2）。常规 96 题上，普通臂、规划全文置信度、规划答案段置信度分别为 85、82、83。两种置信度在 TRAIN 门控校准上均选中同样的 15 题。官方规划版已启动，原方案及答案段补充对照均在查看本轮官方结果前锁定。见 `analysis/operand_planning_challenge_v1/answer_only_probe_result.json` 与 `analysis/operand_planning_official_v1/ANSWER_ONLY_PROTOCOL.json`。
 
+在同一对来源隔离的 TRAIN 面板上，预先规定仅当题干含两个明确年份与比较措辞时选择短规划。每题复用且只用一个适配器的四候选。困难 98 题上触发 47 题，覆盖由 58 增至 61，实际选答仍为 51（R1/H1），低于按数据集和 512-token 提示档匹配的随机分配期望 53.50，额外逻辑用量为 3,896 tokens。常规 96 题得分维持 85，额外用量 3,819 tokens。七道短规划独有的困难恢复只触发一道，暂不部署该题面规则。无新模型调用，见 GB10 `analysis/operand_planning_challenge_v1/question_only_plan_choice_v1.{py,json}`。
+
 固定候选总数为四，遍历每道 TRAIN 题的两条普通候选加两条规划候选的全部 36 种组合。困难 98 题中，普通四采样、规划四采样和混采的正确候选覆盖为 58、63、61.47，置信度选答为 51、56、51.81。独立常规 96 题的覆盖均为 85，选答为 85、83、84.5。两条已有生成路径混采未显示出超过两种单路径的收益，无需为此另训一个混合输出模型。这是两种现成提示的等候选数回放，未新增推理。见 GB10 `analysis/operand_planning_challenge_v1/mixed_view_four_draws_v1.{py,json}`。
 
 规划版官方全量现已完成 3,730 个本地请求。FinQA 贪心从 822 降至 789（R16/H49），四采样从 813 降至 784（R37/H66）。TAT-QA 分别从 605 降至 600（R11/H16）、从 592 降至 586（R22/H28）。两库四采样正确候选覆盖仍为 871 和 622 题。每题四采样墙时中位数分别增加 1.02 和 1.09 秒。用同一批历史教师回放，原紧凑版、规划全文版、规划答案段版分别为 FinQA 853、843、845 与 TAT-QA 619、613、620。答案段版发出更多接管请求，新教师覆盖不足以确定全量收益。保留原紧凑模型和冻结门控作为在线对标主力。见 `analysis/operand_planning_official_v1/{report,route_replay,answer_only_route_replay}.json`。
