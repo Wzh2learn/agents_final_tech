@@ -602,7 +602,7 @@ from scripts.graph.research_gpu_guard import stop_owned
 stop_owned(sys.argv[1], {'status': 'STOPPED_COMPACT'}, Path(sys.argv[2]), 5)
 PY
     fi
-    if [[ -f ${GB10_THERMAL_HOLD_FILE:-} ]] || ((restore_cooldown)) ||
+    if [[ -e ${GB10_THERMAL_HOLD_FILE:-} || -L ${GB10_THERMAL_HOLD_FILE:-} ]] || ((restore_cooldown)) ||
             { [[ -n $native_decode_arm ]] && ((rc == 130 || rc == 143)); }; then
         if [[ ! -s ${GB10_THERMAL_GUARD_SCRIPT:-} ]] || ! "$python" -B "$GB10_THERMAL_GUARD_SCRIPT" cooldown \
                 --seconds 900 --stable-seconds 180 --nvidia-smi-telemetry --log "$out/thermal_restore.jsonl"; then
