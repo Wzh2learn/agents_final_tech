@@ -15,6 +15,12 @@ tatqa=$5
 handoff=${6:-}
 [[ $study == "$HOME/wzh/research_evidence/"* && $label =~ ^[a-z][a-z0-9_]+$ ]]
 
+if [[ $mode == --run && ( -e "$study/serving/official_timing_queue_retired.json" ||
+        -L "$study/serving/official_timing_queue_retired.json" ) ]]; then
+    echo 'The full eight-arm official timing queue is retired. Its accepted shards remain available for replay.' >&2
+    exit 2
+fi
+
 driver=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 repo=$(cd "$driver/../.." && pwd -P)
 main="$HOME/wzh/projects/agents_final_tech"

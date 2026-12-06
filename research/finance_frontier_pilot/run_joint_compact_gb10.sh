@@ -19,6 +19,7 @@ semantic_arm=
 operand_arm=
 operand_variant=
 prefill_request_control=0
+submission_prefix_timing=0
 output_budget_control=0
 native_decode_arm=
 speculative_flags=()
@@ -75,6 +76,14 @@ case ${1:-} in
             exit 2
         fi
         prefill_request_control=1
+        ;;
+    --submission-prefix-timing)
+        shift
+        [[ $# == 0 && $panel == "$study/data/official" &&
+           -f "$study/serving/official_timing_queue_retired.json" &&
+           -s ${GB10_THERMAL_GUARD_SCRIPT:-} && -n ${GB10_THERMAL_HOLD_FILE:-} &&
+           ! -e $GB10_THERMAL_HOLD_FILE && ! -L $GB10_THERMAL_HOLD_FILE ]]
+        submission_prefix_timing=1
         ;;
     --output-budget-control)
         shift
@@ -756,6 +765,9 @@ elif ((prefill_request_control)); then
     "$python" -B -u "$driver/prefill_request_control.py" --panel "$panel" --output "$out/measurements" \
         --base "$base" --model "$alias" --serving-profile "$out/serving_profile.json" \
         --metric-dir "$metric" >"$out/eval.log" 2>&1
+elif ((submission_prefix_timing)); then
+    "$python" -B -u "$driver/submission_prefix_timing.py" --out "$out/measurements" \
+        --serving "$out/serving_profile.json" >"$out/eval.log" 2>&1
 elif ((output_budget_control)); then
     budget_control >"$out/eval.log" 2>&1
 elif [[ -n $native_decode_arm ]]; then
