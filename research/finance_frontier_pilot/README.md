@@ -170,7 +170,9 @@ FinQA 同提示教师补采已有 26／30 条可用回执。旧监听器覆盖�
 
 已用同一编码器产出 4,000 道既有 TRAIN 的数字／坐标配对文件，坐标回译后的执行值逐题校验。FinQA 有 775/1,280 道可改写，TAT-QA 有 2,326/2,720 道，共 6,491 个改写槽位。原 3,000 题提供 2,271 道可改写题；追加 1,000 题补入 830 道可改写题，但两档均为 1,460 个来源组。新增监督扩充同报告内的取数位置，尚未训练这一档。四个公开面板的题号、报告和表格签名复核均无重叠。见 GB10 `training/coordinate_operands_v1/paired4000_prepared_v1/{summary.json,coverage.json}`。
 
-在同一 4,000 道 TRAIN 上，以标注证据范围消解全表文同值歧义。FinQA 使用 `gold_inds`，TAT-QA 使用同一固定上游修订发布的 TagOp 启发式位置标记。只在证据范围内剩一个可定位且无显式冲突的表格单元格时，替换该数值，并逐项验证回译后的执行结果。共补上 712 个坐标槽位，涉及 FinQA 170 道和 TAT-QA 382 道，其中 249 道原本没有坐标监督。统一公开输入和冻结的 384 题对照保持原样；新增监督只保存为 TRAIN 目标增补。见 GB10 `training/coordinate_operands_v1/training_evidence_coordinate_supplement_v1.{py,json})。[FinQA 数据](https://github.com/czyssrs/FinQA/blob/0f16e2867befa6840783e58be38c9efb9229d742/dataset/train.json) · [TagOp 位置标记说明](https://github.com/NExTplusplus/TAT-QA/blob/870accc41953dcde885aabeb963d94aabdc0fbc3/README.md#preprocessing-dataset)
+在同一 4,000 道 TRAIN 上，以标注证据范围消解全表文同值歧义。FinQA 使用 `gold_inds`，TAT-QA 使用同一固定上游修订发布的 TagOp 启发式位置标记。只在证据范围内剩一个可定位且无显式冲突的表格单元格时，替换该数值，并逐项验证回译后的执行结果。共补上 712 个坐标槽位，涉及 FinQA 170 道和 TAT-QA 382 道，其中 249 道原本没有坐标监督。统一公开输入和冻结的 384 题对照保持原样；新增监督只保存为 TRAIN 目标增补。见 GB10 `training/coordinate_operands_v1/training_evidence_coordinate_supplement_v1.{py,json}`。[FinQA 数据](https://github.com/czyssrs/FinQA/blob/0f16e2867befa6840783e58be38c9efb9229d742/dataset/train.json) · [TagOp 位置标记说明](https://github.com/NExTplusplus/TAT-QA/blob/870accc41953dcde885aabeb963d94aabdc0fbc3/README.md#preprocessing-dataset)
+
+用现役聊天模板和分词器对数字、坐标、证据补足坐标三档的同一批 4,000 个训练目标计数（含原生 EOS）。单条平均为 26.87／24.58／24.37 tokens，第 95 百分位为 40／37／36。仅同一道 TAT-QA 题在三种写法下均超过 80 tokens。该结果验证目标长度，推理实际生成长度和时延仍由对照实测。见 GB10 `training/coordinate_operands_v1/measure_coordinate_target_budget_v1.{py,json}`。
 
 坐标对照的机制复算固定参考算式的有效依赖图，分别统计正确值、正确坐标以及候选四选中是否存在取数完全匹配的程序。两个获选程序都与参考图一致时才累计逐槽差，原生严格得分仍按完整面板计算。TRAIN194 的 144 道可定位参考题已通过坐标编码与回译核验，解析器也在两组旧原生回执上复现严格得分。待数字／坐标新回执齐全后单独复算。见 GB10 `training/coordinate_operands_v1/{binding_readout_v1.py,binding_readout_archive_preflight_v1.json}`。
 
