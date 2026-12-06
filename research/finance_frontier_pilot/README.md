@@ -130,7 +130,7 @@ FinQA 已补齐 26/30 道缺失的同提示教师回执。在两路用量齐全�
 
 在 FinQA 1,858,061 tokens 和 TAT-QA 760,927 tokens 两个计费齐全的预算点，依次换成本地单答、等接管数下换为单答排名、再用余额增加单答接管。FinQA 的答对数依次变化 −2、+9、+6 道，TAT-QA 为 0、+2、+7 道。两库各增加 39 次接管。固定接管名单时，换本地选答的报告簇区间跨零。FinQA 等调用数的排序增量区间也跨零。交叉格用于归因，部署用量与正式时延仍取各实际策略。见 GB10 `analysis/confidence_official_replay_v1/matched_low_budget_decomposition_v1.{py,json}`。
 
-FinQA 剩余 23 条回执的补采监听已重新绑定现役 TRAIN194 交接。它在 TRAIN194 结束、正式对标恢复后，核对实际 900 秒预冷进程和最新温控回执，只在每次预冷的前 240 秒、校内网关空闲时启动单在途补采。上游转发限时 110 秒，OpenCode 子进程可能等待 500 秒，因此为调用收尾及账本释放保留至少 160 秒余量。沿用冻结的题目、提示、模型及原账本。状态见 GB10 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/post_probe_window_status.json`。
+FinQA 同提示教师补采已有 26／30 条可用回执。旧监听器覆盖当前正式预约。已启动的后继监听器等待旧监听退出，再绑定坐标训练和预填充对照后的正式预约，保留已验收回执，仅补缺失的 4 条。两者共用原账本与互斥锁，只在实际 900 秒预冷的前 240 秒且网关空闲时发起单条在途请求，上游转发限时 110 秒，其余时段留给请求收尾和正式启动。见 GB10 `analysis/joint_pareto_k4_bounded_v3/follow_bound_controls_fill_v1.log` 与 `analysis/confidence_official_replay_v1/fresh_single_finqa_teacher_fill_v1/post_probe_window_status.json`。
 
 使用同一 TRAIN 阈值，低置信单答再追加四采样，两道门控都触发才调用教师。相对固定单答门控，FinQA 为 852→849，TAT-QA 为 621→622，教师调用分别由 245→177 和 90→69。按两次独立本地请求的记录量计费，总 tokens 反而增加 10.0% 和 8.2%。未验证跨请求缓存，暂不部署二次本地生成。见 GB10 `analysis/confidence_official_replay_v1/greedy_then_consensus_v1.{py,json}`。
 
